@@ -1,0 +1,19 @@
+{
+  "name": "paper-war-android",
+  "version": "1.0.0",
+  "private": true,
+  "description": "بسته آماده ساخت فایل APK اندروید برای بازی جنگ کاغذی با Capacitor",
+  "scripts": {
+    "cap:add": "npx cap add android",
+    "cap:sync": "npx cap sync android",
+    "cap:open": "npx cap open android",
+    "apk:debug": "cd android && ./gradlew assembleDebug"
+  },
+  "dependencies": {
+    "@capacitor/android": "^7.0.0",
+    "@capacitor/core": "^7.0.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^7.0.0"
+  }
+}

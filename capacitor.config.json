@@ -1,0 +1,10 @@
+{
+  "appId": "com.paperwar.game",
+  "appName": "جنگ کاغذی",
+  "webDir": "www",
+  "bundledWebRuntime": false,
+  "android": {
+    "allowMixedContent": false,
+    "backgroundColor": "#1d2a44"
+  }
+}
