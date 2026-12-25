@@ -5,6 +5,8 @@ on: [push, workflow_dispatch]
 jobs:
   build-apk:
     runs-on: ubuntu-latest
+    env:
+      VITE_TARGET_PLATFORM: android
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -15,12 +17,24 @@ jobs:
           distribution: temurin
           java-version: 21
       - run: npm install
+      - run: npm run build
       - run: npx cap add android || true
       - run: npx cap sync android
+      - name: Enable permissions and targetSdk 34
+        run: |
+          M="android/app/src/main/AndroidManifest.xml"
+          if [ -f "$M" ]; then
+            grep -q "android.permission.INTERNET" "$M" || sed -i 's|</manifest>|    <uses-permission android:name="android.permission.INTERNET" />\n</manifest>|' "$M"
+            grep -q "android.permission.RECORD_AUDIO" "$M" || sed -i 's|</manifest>|    <uses-permission android:name="android.permission.RECORD_AUDIO" />\n    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />\n</manifest>|' "$M"
+          fi
+          V="android/variables.gradle"
+          if [ -f "$V" ]; then
+            sed -i 's/targetSdkVersion = 3[0-3]/targetSdkVersion = 34/g' "$V"
+          fi
       - name: Apply custom tank launcher icons
         run: |
           sudo apt-get update -y && sudo apt-get install -y imagemagick
-          SRC="www/icons/icon-512.png"
+          SRC="public/icons/icon-512.png"
           RES="android/app/src/main/res"
           BG="#f7f8ea"
           for entry in "mdpi:48:108:80" "hdpi:72:162:120" "xhdpi:96:216:160" "xxhdpi:144:324:240" "xxxhdpi:192:432:320"; do
