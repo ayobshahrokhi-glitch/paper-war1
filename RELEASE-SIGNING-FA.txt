@@ -1,0 +1,41 @@
+راهنمای ساخت نسخهٔ Release امضاشده برای کافه‌بازار و مایکت
+===========================================================
+
+فایل .github/workflows/build-apk.yml طوری تنظیم شده که اگر ۴ مقدار Secret
+زیر را در مخزن GitHub وارد کنید، خودکار فایل آماده انتشار app-release.apk
+(با امضای v1 و v2 و targetSdkVersion >= 34) می‌سازد!
+
+قدم ۱: ساخت کلید امضا (Keystore) فقط یک‌بار روی کامپیوتر خودتان
+--------------------------------------------------------------
+این دستور را اجرا کنید (اگر Java نصب است):
+
+  keytool -genkey -v -keystore release.keystore -alias paperwar -keyalg RSA -keysize 2048 -validity 10000
+
+(فایل release.keystore و رمزهایش را حتماً در جای امن بکاپ بگیرید!
+اگر گم شوند دیگر نمی‌توانید آپدیت در بازار یا مایکت منتشر کنید.)
+
+قدم ۲: تبدیل release.keystore به متن Base64
+-------------------------------------------
+- در مک/لینوکس:
+    base64 -i release.keystore | tr -d '\n' > keystore.b64
+- در ویندوز (PowerShell):
+    [Convert]::ToBase64String([IO.File]::ReadAllBytes("release.keystore")) > keystore.b64
+
+قدم ۳: اضافه کردن ۴ Secret در GitHub
+------------------------------------
+وارد مخزن خود شوید -> Settings -> Secrets and variables -> Actions -> New repository secret
+و این ۴ مورد را بسازید:
+
+  1) KEYSTORE_BASE64   -> محتوای فایل keystore.b64
+  2) KEYSTORE_PASSWORD -> رمز keystore که در قدم ۱ گذاشتید
+  3) KEY_ALIAS         -> paperwar (یا همان alias که انتخاب کردید)
+  4) KEY_PASSWORD      -> رمز key (معمولاً برابر همان رمز keystore)
+
+قدم ۴: اجرای دوباره Actions
+---------------------------
+در تب Actions روی Run workflow بزنید تا فایل jang-kaghazi-release-apk
+(شامل app-release.apk) ساخته و آمادهٔ آپلود در کافه‌بازار و مایکت شود!
+
+نکته: دکمه‌های «فایل APK» و «نصب PWA» داخل نسخهٔ اندروید به‌صورت خودکار
+مخفی می‌شوند و صفحهٔ سیاست حریم خصوصی در مسیر public/privacy.html و داخل
+بخش تنظیمات بازی قرار دارد.
