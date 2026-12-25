@@ -33,7 +33,7 @@ const sideBtnOn =
 const sideBtnAcc =
   'inline-flex w-full cursor-pointer items-center justify-center gap-1 rounded-lg border-2 border-[var(--acc)] bg-[var(--card)] px-2 py-1 text-center text-[11px] font-bold leading-tight text-[var(--acc)] transition active:scale-95 sm:px-2.5 sm:py-1.5 sm:text-xs';
 const floatPowerBtn =
-  'cursor-pointer rounded-xl border-2 border-[var(--ink)] bg-white/95 px-3 py-1.5 text-xs font-bold text-[#1d2a44] shadow-lg backdrop-blur-sm transition active:scale-95 sm:text-sm';
+  'shrink-0 cursor-pointer whitespace-nowrap rounded-xl border-2 border-[var(--ink)] bg-white/95 px-2.5 py-1 text-[11px] font-bold text-[#1d2a44] shadow-sm transition active:scale-95 sm:px-3 sm:py-1.5 sm:text-xs';
 
 export default function App() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -171,12 +171,51 @@ export default function App() {
         </div>
       )}
 
-      {/* Main layout: vertical right sidebar + left board during placement; 100% fullscreen board during play/over */}
+      {/* Main layout: vertical right sidebar + left board during placement; fullscreen white paper with top power-ups & bottom chat/emojis during play/over */}
       <div
-        className={`relative flex min-h-0 w-full flex-1 flex-row items-stretch ${
-          isFullscreenPlay ? 'justify-center' : 'justify-between gap-2'
+        className={`relative flex min-h-0 w-full flex-1 ${
+          isFullscreenPlay ? 'flex-col items-center justify-between' : 'flex-row items-stretch justify-between gap-2'
         }`}
       >
+        {/* Top bar during play: 1-line status pill + horizontal power-up buttons in the white area */}
+        {snap?.phase === 'play' && (
+          <div className="z-20 flex w-full shrink-0 flex-col items-center gap-1.5 px-2 pb-1 pt-1.5">
+            <div className="pointer-events-none max-w-full overflow-hidden text-ellipsis whitespace-nowrap rounded-full bg-[#1d2a44]/85 px-3 py-0.5 text-[11px] font-bold text-white shadow sm:text-xs">
+              {snap.statusText}
+            </div>
+            {(snap.canDoubleMissile || snap.canClusterBomb || snap.canShield) && (
+              <div className="flex w-full flex-row flex-nowrap items-center justify-center gap-1.5 overflow-x-auto">
+                {snap.canDoubleMissile && (
+                  <button
+                    type="button"
+                    className={floatPowerBtn}
+                    onClick={() => engine?.useDoubleMissile()}
+                  >
+                    🚀 موشک دوتایی
+                  </button>
+                )}
+                {snap.canClusterBomb && (
+                  <button
+                    type="button"
+                    className={floatPowerBtn}
+                    onClick={() => engine?.useClusterBomb()}
+                  >
+                    💣 بمب خوشه‌ای
+                  </button>
+                )}
+                {snap.canShield && (
+                  <button
+                    type="button"
+                    className={floatPowerBtn}
+                    onClick={() => engine?.useShield()}
+                  >
+                    🛡️ سپر
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        )}
         {/* Right vertical sidebar ONLY during placement phase */}
         {!isFullscreenPlay && snap && (
           <aside
@@ -386,7 +425,7 @@ export default function App() {
               {emojiBursts.map((b) => (
                 <div
                   key={b.id}
-                  className="animate-float-emoji absolute bottom-16 flex flex-col items-center"
+                  className="animate-float-emoji absolute bottom-4 flex flex-col items-center"
                   style={{left: `${b.xPercent}%`}}
                 >
                   <span className="text-4xl drop-shadow-md sm:text-5xl">{b.emoji}</span>
@@ -396,28 +435,6 @@ export default function App() {
                 </div>
               ))}
             </div>
-
-            {/* Post-shot quick emoji reaction popup */}
-            {online && snap?.phase === 'play' && postShotBarId && (
-              <div className="absolute inset-x-2 bottom-14 z-20 flex flex-col items-center gap-1 rounded-xl border-2 border-white/80 bg-black/75 px-2 py-1.5 backdrop-blur-sm">
-                <span className="text-[10px] font-bold text-white/90">
-                  {snap.onlineLastShotHit ? 'اصابت! ایموجی بفرست:' : 'واکنش به شلیک:'}
-                </span>
-                <div className="flex flex-wrap items-center justify-center gap-1">
-                  {QUICK_EMOJIS.map((em) => (
-                    <button
-                      key={em}
-                      type="button"
-                      onClick={() => void handlePostShotEmoji(em)}
-                      className="cursor-pointer rounded-lg bg-white/15 px-1.5 py-0.5 text-lg leading-none transition hover:bg-white/30 active:scale-90 sm:text-xl"
-                      aria-label={`ارسال واکنش ${em}`}
-                    >
-                      {em}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
 
             {/* Game over overlay WITH Player 1 & 2 / You & Computer stats shown only here */}
             {snap?.showOver && (
@@ -465,84 +482,64 @@ export default function App() {
           </div>
         </div>
 
-        {/* Fullscreen play floating overlays (no layout shrink!) */}
-        {snap?.phase === 'play' && (
+        {/* Bottom bar during online play: chat button on the left + emoji reactions docked beside it (never overlapping!) */}
+        {snap?.phase === 'play' && online && snap.onlineRoomId && snap.onlineRole && (
           <>
-            {/* Slim 1-line floating status pill at top */}
-            <div className="pointer-events-none fixed inset-x-2 top-1.5 z-10 flex justify-center">
-              <div className="max-w-full overflow-hidden text-ellipsis whitespace-nowrap rounded-full bg-[#1d2a44]/85 px-3 py-0.5 text-[11px] font-bold text-white shadow sm:text-xs">
-                {snap.statusText}
-              </div>
+            <div
+              dir="ltr"
+              className="z-20 flex w-full shrink-0 items-center justify-between gap-2 px-2 pb-2 pt-1"
+            >
+              <button
+                type="button"
+                onClick={() => setChatOpen((v) => !v)}
+                aria-label="چت آنلاین"
+                className="relative flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full border-2 border-[var(--ink)] bg-white/95 text-[#1d2a44] shadow-md transition active:scale-95"
+              >
+                <MessageCircle className="h-5 w-5" />
+                {unreadChat > 0 && (
+                  <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-[var(--acc)] px-1 text-[10px] font-bold text-white">
+                    {unreadChat}
+                  </span>
+                )}
+              </button>
+
+              {postShotBarId ? (
+                <div className="flex min-w-0 flex-1 items-center justify-end">
+                  <div className="flex max-w-full items-center gap-0.5 overflow-x-auto rounded-full border border-white/80 bg-[#1d2a44]/92 px-1.5 py-1 shadow-md sm:gap-1 sm:px-2.5">
+                    {QUICK_EMOJIS.map((em) => (
+                      <button
+                        key={em}
+                        type="button"
+                        onClick={() => void handlePostShotEmoji(em)}
+                        className="shrink-0 cursor-pointer rounded-full bg-white/10 px-1 py-0.5 text-base leading-none transition hover:bg-white/25 active:scale-90 sm:px-1.5 sm:text-lg"
+                        aria-label={`ارسال واکنش ${em}`}
+                      >
+                        {em}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <div className="min-w-0 flex-1" />
+              )}
             </div>
 
-            {/* ONLY Double Missile, Shield & Cluster Bomb floating in bottom-right — vanish when used! */}
-            {(snap.canDoubleMissile || snap.canShield || snap.canClusterBomb) && (
-              <div className="fixed bottom-2.5 right-2.5 z-20 flex flex-col gap-1.5">
-                {snap.canDoubleMissile && (
-                  <button
-                    type="button"
-                    className={floatPowerBtn}
-                    onClick={() => engine?.useDoubleMissile()}
-                  >
-                    🚀 موشک دوتایی
-                  </button>
-                )}
-                {snap.canClusterBomb && (
-                  <button
-                    type="button"
-                    className={floatPowerBtn}
-                    onClick={() => engine?.useClusterBomb()}
-                  >
-                    💣 بمب خوشه‌ای
-                  </button>
-                )}
-                {snap.canShield && (
-                  <button
-                    type="button"
-                    className={floatPowerBtn}
-                    onClick={() => engine?.useShield()}
-                  >
-                    🛡️ سپر
-                  </button>
-                )}
-              </div>
-            )}
-
-            {/* Online mode floating chat/voice/emoji button & slide-over drawer */}
-            {online && snap.onlineRoomId && snap.onlineRole && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => setChatOpen((v) => !v)}
-                  aria-label="چت آنلاین"
-                  className="fixed bottom-2.5 left-2.5 z-20 flex h-11 w-11 cursor-pointer items-center justify-center rounded-full border-2 border-[var(--ink)] bg-white/95 text-[#1d2a44] shadow-lg transition active:scale-95"
-                >
-                  <MessageCircle className="h-5 w-5" />
-                  {unreadChat > 0 && (
-                    <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-[var(--acc)] px-1 text-[10px] font-bold text-white">
-                      {unreadChat}
-                    </span>
-                  )}
-                </button>
-
-                <div
-                  className={`fixed bottom-16 left-2.5 z-30 flex h-[56vh] max-h-[420px] w-[min(82vw,280px)] flex-col shadow-2xl transition-all duration-200 ${
-                    chatOpen
-                      ? 'translate-y-0 opacity-100'
-                      : 'pointer-events-none translate-y-4 opacity-0'
-                  }`}
-                >
-                  <OnlineChatPanel
-                    roomId={snap.onlineRoomId}
-                    role={snap.onlineRole}
-                    lastShotId={snap.onlineLastShotId}
-                    onEmojiBurst={handleEmojiBurst}
-                    onNewRemoteMessage={handleNewRemoteMessage}
-                    onClose={() => setChatOpen(false)}
-                  />
-                </div>
-              </>
-            )}
+            <div
+              className={`fixed bottom-14 left-2.5 z-30 flex h-[56vh] max-h-[420px] w-[min(82vw,280px)] flex-col shadow-2xl transition-all duration-200 ${
+                chatOpen
+                  ? 'translate-y-0 opacity-100'
+                  : 'pointer-events-none translate-y-4 opacity-0'
+              }`}
+            >
+              <OnlineChatPanel
+                roomId={snap.onlineRoomId}
+                role={snap.onlineRole}
+                lastShotId={snap.onlineLastShotId}
+                onEmojiBurst={handleEmojiBurst}
+                onNewRemoteMessage={handleNewRemoteMessage}
+                onClose={() => setChatOpen(false)}
+              />
+            </div>
           </>
         )}
       </div>

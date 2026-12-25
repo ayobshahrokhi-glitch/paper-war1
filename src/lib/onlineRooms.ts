@@ -13,7 +13,7 @@ import {
   updateDoc,
 } from 'firebase/firestore';
 import {FigType} from '../game/types';
-import {db, handleFirestoreError, OperationType} from './firebase';
+import {db, ensureFirestoreOnline, handleFirestoreError, OperationType} from './firebase';
 
 export type OnlineRole = 'p1' | 'p2';
 export type OnlineStatus = 'waiting' | 'placing' | 'playing' | 'finished';
@@ -101,13 +101,18 @@ export async function createOnlineRoom(
   n: number,
   maxPerType: number,
 ): Promise<{roomId: string; token: string}> {
+  await ensureFirestoreOnline();
   const token = getPlayerToken();
   let roomId = generateRoomCode();
 
   for (let attempt = 0; attempt < 4; attempt++) {
-    const existingSnap = await getDoc(doc(db, 'rooms', roomId));
-    if (!existingSnap.exists()) break;
-    roomId = generateRoomCode();
+    try {
+      const existingSnap = await getDoc(doc(db, 'rooms', roomId));
+      if (!existingSnap.exists()) break;
+      roomId = generateRoomCode();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.GET, `rooms/${roomId}`);
+    }
   }
 
   const path = `rooms/${roomId}`;
@@ -148,6 +153,7 @@ export async function joinOnlineRoom(
   if (roomId.length < 4) {
     throw new Error('کد اتاق نامعتبر است.');
   }
+  await ensureFirestoreOnline();
   const token = getPlayerToken();
   const path = `rooms/${roomId}`;
   const ref = doc(db, 'rooms', roomId);

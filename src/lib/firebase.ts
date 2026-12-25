@@ -1,14 +1,30 @@
 import {initializeApp} from 'firebase/app';
 import {
   doc,
+  enableNetwork,
   getDocFromServer,
-  getFirestore,
+  initializeFirestore,
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 
 const app = initializeApp(firebaseConfig);
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+export const db = initializeFirestore(
+  app,
+  {
+    experimentalAutoDetectLongPolling: true,
+    ignoreUndefinedProperties: true,
+  },
+  firebaseConfig.firestoreDatabaseId,
+);
 export const FIREBASE_CONFIG = firebaseConfig;
+
+export async function ensureFirestoreOnline(): Promise<void> {
+  try {
+    await enableNetwork(db);
+  } catch {
+    // Ignore if already enabled or blocked by browser state
+  }
+}
 
 export enum OperationType {
   CREATE = 'create',
@@ -40,16 +56,17 @@ export function handleFirestoreError(
 }
 
 export async function testConnection(): Promise<boolean> {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    return false;
+  }
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
     return true;
   } catch (error) {
     if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Please check your Firebase configuration.');
+      console.warn('Firestore is currently unreachable (offline or network/VPN restriction).');
       return false;
     }
     return true;
   }
 }
-
-void testConnection();

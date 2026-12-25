@@ -87,6 +87,7 @@ interface Shot {
   t0: number;
   mt: MissileType;
   dur: number;
+  onImpact?: () => void;
 }
 
 interface MusicNodes {
@@ -747,6 +748,13 @@ export class PaperWarEngine {
       const myRaw = role === 'p1' ? room.p1Figures : room.p2Figures;
       const opRaw = role === 'p1' ? room.p2Figures : room.p1Figures;
 
+      const isNewShot = Boolean(room.lastShot && room.lastShot.id !== this.lastSeenShotId);
+      const isFirstSync =
+        isNewShot && this.lastSeenShotId === null && room.lastShot?.by === role;
+      const isNewRemoteShot = Boolean(
+        isNewShot && !isFirstSync && room.lastShot && room.lastShot.by !== role,
+      );
+
       if (!this.onlineLoadedPlay) {
         this.onlineLoadedPlay = true;
         this.matchRecorded = false;
@@ -762,36 +770,18 @@ export class PaperWarEngine {
           c: f.dead ? now() : 0,
           sh: f.sh,
         }));
-      } else {
-        // Sync shield & dead states without interrupting active hit animations
-        myRaw.forEach((f, idx) => {
-          if (this.mine[idx]) {
-            this.mine[idx].sh = f.sh;
-            if (f.dead && !this.mine[idx].dead) {
-              this.mine[idx].dead = 1;
-              this.mine[idx].c = now();
-            }
-          }
-        });
-        opRaw.forEach((f, idx) => {
-          if (this.enemy[idx]) {
-            this.enemy[idx].sh = f.sh;
-            if (f.dead && !this.enemy[idx].dead) {
-              this.enemy[idx].dead = 1;
-              this.enemy[idx].c = now();
-            }
-          }
-        });
+      } else if (!isNewRemoteShot && !this.busy) {
+        // Only sync death/shield states when no missile is currently flying
+        this.syncOnlineFigures(myRaw, opRaw);
       }
 
-      if (room.lastShot && room.lastShot.id !== this.lastSeenShotId) {
-        const isFirstSync = this.lastSeenShotId === null && room.lastShot.by === role;
+      if (isNewShot && room.lastShot) {
         this.lastSeenShotId = room.lastShot.id;
-        this.lastShotHit = !!room.lastShot.hit;
-        if (!isFirstSync && room.lastShot.by !== role) {
-          this.playRemoteOnlineShot(room.lastShot, room);
+        if (isNewRemoteShot) {
+          this.playRemoteOnlineShot(room.lastShot, room, myRaw, opRaw);
           return;
         }
+        this.lastShotHit = !!room.lastShot.hit;
       }
 
       if (!this.busy) {
@@ -807,7 +797,33 @@ export class PaperWarEngine {
     }
   }
 
-  private playRemoteOnlineShot(remote: OnlineShot, room: OnlineRoomDoc) {
+  private syncOnlineFigures(myRaw: OnlineFigure[], opRaw: OnlineFigure[]) {
+    myRaw.forEach((f, idx) => {
+      if (this.mine[idx]) {
+        this.mine[idx].sh = f.sh;
+        if (f.dead && !this.mine[idx].dead) {
+          this.mine[idx].dead = 1;
+          this.mine[idx].c = now();
+        }
+      }
+    });
+    opRaw.forEach((f, idx) => {
+      if (this.enemy[idx]) {
+        this.enemy[idx].sh = f.sh;
+        if (f.dead && !this.enemy[idx].dead) {
+          this.enemy[idx].dead = 1;
+          this.enemy[idx].c = now();
+        }
+      }
+    });
+  }
+
+  private playRemoteOnlineShot(
+    remote: OnlineShot,
+    room: OnlineRoomDoc,
+    myRaw: OnlineFigure[],
+    opRaw: OnlineFigure[],
+  ) {
     const role = this.onlineRole;
     if (!role) return;
     this.busy = true;
@@ -822,11 +838,17 @@ export class PaperWarEngine {
     const ay = Math.min(ty + mt.ap, H + 25);
 
     this.marks.push({x: x0, y: y0, t: now()});
-    this.shot = {side: 'ai', x0, y0, tx, ty, ay, t0: now(), mt, dur};
-    this.playLaunch(mt.n);
-    this.emitSnapshot();
 
-    this.later(() => {
+    let resolved = false;
+    const resolveImpact = () => {
+      if (resolved || this.destroyed) return;
+      resolved = true;
+      this.shot = null;
+      this.lastShotHit = !!remote.hit;
+
+      // Apply target cross-out & shield break strictly at missile impact
+      this.syncOnlineFigures(myRaw, opRaw);
+
       this.marks.push({x: tx, y: ty, t: now()});
       if (remote.shieldBreak) {
         this.burst(tx, ty, 18, ['#6cf', '#fff', '#8af'], 150);
@@ -840,7 +862,6 @@ export class PaperWarEngine {
         // Ignore vibration failures
       }
       this.playExplosion(mt.ex, tx, ty, remote.hit);
-      this.shot = null;
 
       const finish = () => {
         this.busy = false;
@@ -861,7 +882,14 @@ export class PaperWarEngine {
       } else {
         finish();
       }
-    }, dur);
+    };
+
+    this.shot = {side: 'ai', x0, y0, tx, ty, ay, t0: now(), mt, dur, onImpact: resolveImpact};
+    this.playLaunch(mt.n);
+    this.emitSnapshot();
+
+    // Fallback timer only in case rAF is paused while tab/app is backgrounded
+    this.later(resolveImpact, dur + 250);
   }
 
   public setMode(m: GameMode) {
@@ -1433,11 +1461,12 @@ export class PaperWarEngine {
     const ty = me ? clamp(ty0 + (rnd() - 0.5) * sp, 8, M - 8) : clamp(ty0 + (rnd() - 0.5) * sp, M + 8, H - 8);
     const ay = me ? Math.max(ty - mt.ap, -25) : Math.min(ty + mt.ap, H + 25);
 
-    this.shot = {side, x0: cx, y0: cy, tx, ty, ay, t0: now(), mt, dur};
-    this.playLaunch(mt.n);
-    this.emitSnapshot();
+    let resolved = false;
+    const resolveImpact = () => {
+      if (resolved || this.destroyed) return;
+      resolved = true;
+      this.shot = null;
 
-    this.later(() => {
       const figs = me ? this.enemy : this.mine;
       let hit: Figure | null = null;
       let shb: Figure | null = null;
@@ -1549,7 +1578,6 @@ export class PaperWarEngine {
         );
       }
 
-      this.shot = null;
       if (this.stage === 2) {
         this.rev = now() + this.S.reveal * 1000;
         this.emitSnapshot();
@@ -1561,7 +1589,14 @@ export class PaperWarEngine {
         this.busy = false;
         this.next();
       }
-    }, dur);
+    };
+
+    this.shot = {side, x0: cx, y0: cy, tx, ty, ay, t0: now(), mt, dur, onImpact: resolveImpact};
+    this.playLaunch(mt.n);
+    this.emitSnapshot();
+
+    // Fallback timer only in case rAF is paused while tab/app is backgrounded
+    this.later(resolveImpact, dur + 250);
   }
 
   private next() {
@@ -2430,7 +2465,12 @@ export class PaperWarEngine {
 
     if (this.shot) {
       const p = (t - this.shot.t0) / this.shot.dur;
-      if (p > 0 && p < 1) this.drawMissile(Math.pow(p, 1.25));
+      if (p >= 1) {
+        const impact = this.shot.onImpact;
+        if (impact) impact();
+      } else if (p > 0) {
+        this.drawMissile(Math.pow(p, 1.25));
+      }
     }
 
     this.parts = this.parts.filter((p) => p.l > 0);

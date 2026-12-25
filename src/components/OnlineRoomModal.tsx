@@ -35,6 +35,24 @@ export const OnlineRoomModal: React.FC<OnlineRoomModalProps> = ({
 
   if (!open) return null;
 
+  const formatOnlineError = (err: unknown, fallback: string): string => {
+    const msg = err instanceof Error ? err.message : String(err);
+    const lower = msg.toLowerCase();
+    if (lower.includes('client is offline') || lower.includes('unavailable') || lower.includes('network')) {
+      return 'ارتباط با سرور بازی آنلاین برقرار نشد. اگر VPN روشن است سرور را عوض کنید یا اپ را کامل ببندید و دوباره باز کنید.';
+    }
+    if (lower.includes('permission') || lower.includes('permission_denied')) {
+      return 'دسترسی به سرور بازی آنلاین مسدود است (قوانین Firestore باید منتشر شوند).';
+    }
+    if (lower.includes('quota') || lower.includes('resource-exhausted')) {
+      return 'سهمیه روزانه دیتابیس آنلاین موقتاً پر شده است. لطفاً کمی بعد دوباره امتحان کنید.';
+    }
+    if (msg.trim().startsWith('{')) {
+      return fallback;
+    }
+    return msg || fallback;
+  };
+
   const handleCreate = async () => {
     setErrorMsg('');
     setLoading(true);
@@ -43,12 +61,7 @@ export const OnlineRoomModal: React.FC<OnlineRoomModalProps> = ({
       setCreatedCode(roomId);
       onEnterRoom(roomId, 'p1');
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      if (msg.includes('permission') || msg.includes('PERMISSION_DENIED')) {
-        setErrorMsg('دسترسی به سرور بازی آنلاین مسدود است (قوانین Firestore باید منتشر شوند).');
-      } else {
-        setErrorMsg('خطا در ساخت اتاق آنلاین. اتصال اینترنت را بررسی کنید.');
-      }
+      setErrorMsg(formatOnlineError(err, 'خطا در ساخت اتاق آنلاین. اتصال اینترنت یا VPN را بررسی کنید.'));
     } finally {
       setLoading(false);
     }
@@ -67,12 +80,7 @@ export const OnlineRoomModal: React.FC<OnlineRoomModalProps> = ({
       onEnterRoom(roomId, role, room);
       onClose();
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      if (msg.includes('permission') || msg.includes('PERMISSION_DENIED')) {
-        setErrorMsg('دسترسی به سرور بازی آنلاین مسدود است (قوانین Firestore باید منتشر شوند).');
-      } else {
-        setErrorMsg(msg);
-      }
+      setErrorMsg(formatOnlineError(err, 'خطا در ورود به اتاق آنلاین. اتصال اینترنت یا VPN را بررسی کنید.'));
     } finally {
       setLoading(false);
     }
