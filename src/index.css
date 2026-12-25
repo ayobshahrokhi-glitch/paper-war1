@@ -1,0 +1,67 @@
+@import "tailwindcss";
+
+:root {
+  --bg: #e9e4d8;
+  --ink: #1d2a44;
+  --card: #ffffff;
+  --line: #c9c2b0;
+  --acc: #c0392b;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #1a1d24;
+    --ink: #e8ecf5;
+    --card: #272b35;
+    --line: #3a3f4d;
+    --acc: #ff6b5b;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+}
+
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: Tahoma, "Vazirmatn", "Segoe UI", sans-serif;
+  overscroll-behavior: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+@keyframes floatEmoji {
+  0% {
+    opacity: 0;
+    transform: translateY(28px) scale(0.6);
+  }
+  15% {
+    opacity: 1;
+    transform: translateY(0px) scale(1.25);
+  }
+  80% {
+    opacity: 1;
+    transform: translateY(-90px) scale(1.05);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-140px) scale(0.85);
+  }
+}
+
+.animate-float-emoji {
+  animation: floatEmoji 2.2s ease-out forwards;
+}
+
