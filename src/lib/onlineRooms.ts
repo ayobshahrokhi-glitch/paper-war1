@@ -448,3 +448,22 @@ export async function sendRoomVoiceMessage(
   }
 }
 
+export async function reportRoomMessage(
+  roomId: string,
+  messageId: string,
+  reason = 'inappropriate',
+): Promise<void> {
+  const path = 'reports';
+  try {
+    await addDoc(collection(db, 'reports'), {
+      roomId: normalizeRoomCode(roomId),
+      messageId: messageId.slice(0, 64),
+      reporterToken: getPlayerToken(),
+      reason: reason.slice(0, 40),
+      createdAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, path);
+  }
+}
+

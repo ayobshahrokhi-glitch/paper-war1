@@ -1,8 +1,9 @@
 import React, {useEffect, useRef, useState} from 'react';
-import {Mic, Pause, Play, Send, Square, X} from 'lucide-react';
+import {Flag, Mic, Pause, Play, Send, Square, Volume2, VolumeX, X} from 'lucide-react';
 import {
   OnlineRole,
   QUICK_EMOJIS,
+  reportRoomMessage,
   RoomMessage,
   sendRoomEmojiReaction,
   sendRoomTextMessage,
@@ -20,6 +21,27 @@ interface OnlineChatPanelProps {
 }
 
 const MAX_RECORD_SECONDS = 12;
+const BLOCKED_WORDS: readonly string[] = [
+  'احمق',
+  'بیشعور',
+  'بی‌شعور',
+  'کثافت',
+  'لعنتی',
+  'عوضی',
+  'fuck',
+  'shit',
+  'bitch',
+  'asshole',
+];
+
+function sanitizeChatText(input: string): string {
+  let out = input;
+  for (const w of BLOCKED_WORDS) {
+    const escaped = w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    out = out.replace(new RegExp(escaped, 'gi'), '***');
+  }
+  return out;
+}
 
 function pickMimeType(): string {
   if (typeof MediaRecorder === 'undefined') return '';
@@ -57,6 +79,14 @@ export function OnlineChatPanel({
   const [recording, setRecording] = useState(false);
   const [recSeconds, setRecSeconds] = useState(0);
   const [playingId, setPlayingId] = useState<string | null>(null);
+  const [mutedOpponent, setMutedOpponent] = useState(false);
+  const [reportedIds, setReportedIds] = useState<Set<string>>(() => new Set());
+  const [notice, setNotice] = useState('');
+  const mutedRef = useRef(false);
+
+  useEffect(() => {
+    mutedRef.current = mutedOpponent;
+  }, [mutedOpponent]);
 
   const listEndRef = useRef<HTMLDivElement | null>(null);
   const seenIdsRef = useRef<Set<string>>(new Set());
@@ -84,10 +114,10 @@ export function OnlineChatPanel({
           for (const m of items) {
             if (!seenIdsRef.current.has(m.id)) {
               seenIdsRef.current.add(m.id);
-              if (m.type === 'emoji' && m.emoji) {
+              if (m.type === 'emoji' && m.emoji && !(mutedRef.current && m.senderRole !== role)) {
                 onEmojiBurst(m.emoji, m.senderRole === role);
               }
-              if (m.senderRole !== role) {
+              if (m.senderRole !== role && !mutedRef.current) {
                 onNewRemoteMessage?.();
               }
             }
@@ -148,12 +178,26 @@ export function OnlineChatPanel({
     setSending(true);
     setText('');
     try {
-      await sendRoomTextMessage(roomId, role, trimmed);
+      await sendRoomTextMessage(roomId, role, sanitizeChatText(trimmed));
     } catch {
       setError('ارسال پیام انجام نشد.');
       setText(trimmed);
     } finally {
       setSending(false);
+    }
+  };
+
+  const handleReportMessage = async (msgId: string) => {
+    if (reportedIds.has(msgId)) return;
+    setError('');
+    setNotice('');
+    try {
+      await reportRoomMessage(roomId, msgId, 'inappropriate');
+      setReportedIds((prev) => new Set(prev).add(msgId));
+      setNotice('گزارش پیام ثبت شد.');
+      window.setTimeout(() => setNotice(''), 2500);
+    } catch {
+      setError('ثبت گزارش انجام نشد.');
     }
   };
 
@@ -277,12 +321,29 @@ export function OnlineChatPanel({
     });
   };
 
+  const visibleMessages = mutedOpponent
+    ? messages.filter((m) => m.senderRole === role)
+    : messages;
+
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border-2 border-[var(--ink)] bg-[var(--card)]">
       <div className="flex items-center justify-between border-b border-[var(--line)] px-2 py-1 text-[11px] font-bold sm:text-xs">
         <span>چت آنلاین</span>
-        <div className="flex items-center gap-1.5">
-          <span className="opacity-60">{messages.length}</span>
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => setMutedOpponent((v) => !v)}
+            title={mutedOpponent ? 'نمایش دوباره پیام‌های حریف' : 'مسدود/مخفی کردن پیام‌های حریف'}
+            aria-label={mutedOpponent ? 'نمایش پیام‌های حریف' : 'مخفی کردن پیام‌های حریف'}
+            className={`cursor-pointer rounded p-0.5 transition ${
+              mutedOpponent
+                ? 'bg-[var(--acc)]/15 text-[var(--acc)]'
+                : 'text-[var(--ink)] opacity-70 hover:bg-[var(--bg)] hover:opacity-100'
+            }`}
+          >
+            {mutedOpponent ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
+          </button>
+          <span className="opacity-60">{visibleMessages.length}</span>
           {onClose && (
             <button
               type="button"
@@ -297,19 +358,43 @@ export function OnlineChatPanel({
       </div>
 
       <div className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto p-1.5 text-[11px] sm:text-xs">
-        {messages.length === 0 && (
+        {mutedOpponent && (
+          <div className="rounded-md bg-[var(--acc)]/10 px-1.5 py-1 text-center text-[10px] font-bold text-[var(--acc)]">
+            پیام‌های حریف مخفی شده است.
+          </div>
+        )}
+        {visibleMessages.length === 0 && (
           <div className="my-auto text-center text-[10px] opacity-55 sm:text-xs">
             پیام، صدا یا ایموجی بفرست
           </div>
         )}
-        {messages.map((msg) => {
+        {visibleMessages.map((msg) => {
           const isMine = msg.senderRole === role;
+          const isReported = reportedIds.has(msg.id);
           return (
             <div
               key={msg.id}
               className={`flex flex-col ${isMine ? 'items-start' : 'items-end'}`}
             >
-              <span className="mb-0.5 text-[9px] opacity-55">{isMine ? 'تو' : 'حریف'}</span>
+              <div className="mb-0.5 flex items-center gap-1 text-[9px] opacity-60">
+                <span>{isMine ? 'تو' : 'حریف'}</span>
+                {!isMine && (
+                  <button
+                    type="button"
+                    disabled={isReported}
+                    onClick={() => void handleReportMessage(msg.id)}
+                    title={isReported ? 'گزارش شد' : 'گزارش پیام نامناسب'}
+                    aria-label="گزارش پیام نامناسب"
+                    className={`cursor-pointer rounded p-0.5 transition ${
+                      isReported
+                        ? 'text-[var(--acc)] opacity-100'
+                        : 'hover:bg-[var(--acc)]/10 hover:text-[var(--acc)]'
+                    }`}
+                  >
+                    <Flag className="h-2.5 w-2.5" />
+                  </button>
+                )}
+              </div>
               {msg.type === 'emoji' ? (
                 <div className="flex items-center gap-1 rounded-lg border border-[var(--line)] bg-[var(--bg)] px-2 py-0.5">
                   <span className="text-lg leading-none sm:text-xl">{msg.emoji}</span>
@@ -351,6 +436,11 @@ export function OnlineChatPanel({
         <div ref={listEndRef} />
       </div>
 
+      {notice && (
+        <div className="border-t border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700">
+          {notice}
+        </div>
+      )}
       {error && (
         <div className="border-t border-[var(--acc)]/30 bg-[var(--acc)]/10 px-1.5 py-0.5 text-[10px] text-[var(--acc)]">
           {error}

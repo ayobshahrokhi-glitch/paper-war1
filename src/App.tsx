@@ -54,6 +54,7 @@ export default function App() {
   const [unreadChat, setUnreadChat] = useState(0);
   const [emojiBursts, setEmojiBursts] = useState<EmojiBurst[]>([]);
   const [postShotBarId, setPostShotBarId] = useState<string | null>(null);
+  const [showExitConfirm, setShowExitConfirm] = useState(false);
 
   useEffect(() => {
     chatOpenRef.current = chatOpen;
@@ -117,6 +118,90 @@ export default function App() {
       if (shotBarTimerRef.current != null) window.clearTimeout(shotBarTimerRef.current);
     };
   }, []);
+
+  useEffect(() => {
+    type CapAppPlugin = {
+      addListener?: (
+        event: 'backButton',
+        cb: () => void,
+      ) => Promise<{remove: () => Promise<void>}> | {remove: () => void};
+      exitApp?: () => void;
+    };
+    const capApp = (
+      window as unknown as {Capacitor?: {Plugins?: {App?: CapAppPlugin}}}
+    ).Capacitor?.Plugins?.App;
+
+    const handleBack = () => {
+      if (showExitConfirm) {
+        setShowExitConfirm(false);
+        return;
+      }
+      if (showPrivacyModal) {
+        setShowPrivacyModal(false);
+        return;
+      }
+      if (showStatsModal) {
+        setShowStatsModal(false);
+        return;
+      }
+      if (showSettings) {
+        setShowSettings(false);
+        return;
+      }
+      if (showOnlineModal) {
+        setShowOnlineModal(false);
+        return;
+      }
+      if (showCampaign) {
+        setShowCampaign(false);
+        return;
+      }
+      if (showApkModal) {
+        setShowApkModal(false);
+        return;
+      }
+      if (chatOpen) {
+        setChatOpen(false);
+        return;
+      }
+      if (snap?.phase === 'play' || snap?.mode === 'online') {
+        setShowExitConfirm(true);
+        return;
+      }
+      capApp?.exitApp?.();
+    };
+
+    const onCustomBack = () => handleBack();
+    window.addEventListener('android-back-button', onCustomBack);
+
+    let removeListener: (() => void) | null = null;
+    if (capApp?.addListener) {
+      const res = capApp.addListener('backButton', handleBack);
+      if (res && typeof (res as Promise<{remove: () => Promise<void>}>).then === 'function') {
+        void (res as Promise<{remove: () => Promise<void>}>).then((h) => {
+          removeListener = () => void h.remove();
+        });
+      } else if (res && typeof (res as {remove: () => void}).remove === 'function') {
+        removeListener = () => (res as {remove: () => void}).remove();
+      }
+    }
+
+    return () => {
+      window.removeEventListener('android-back-button', onCustomBack);
+      removeListener?.();
+    };
+  }, [
+    showExitConfirm,
+    showPrivacyModal,
+    showStatsModal,
+    showSettings,
+    showOnlineModal,
+    showCampaign,
+    showApkModal,
+    chatOpen,
+    snap?.phase,
+    snap?.mode,
+  ]);
 
   const handlePostShotEmoji = async (emoji: string) => {
     if (!snap?.onlineRoomId || !snap.onlineRole) return;
@@ -586,6 +671,44 @@ export default function App() {
       <StatsModal open={showStatsModal} onClose={() => setShowStatsModal(false)} />
       {!isNativeAndroidApp() && (
         <ApkBuilderModal open={showApkModal} onClose={() => setShowApkModal(false)} />
+      )}
+      {showExitConfirm && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-3"
+          onClick={() => setShowExitConfirm(false)}
+        >
+          <div
+            className="w-[min(90vw,340px)] rounded-xl border-2 border-[var(--ink)] bg-[var(--card)] p-4 text-center text-[var(--ink)] shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="mb-1.5 text-base font-bold">خروج از بازی فعلی؟</h3>
+            <p className="mb-3 text-xs opacity-80">
+              {online
+                ? 'با خروج از اتاق، بازی آنلاین فعلی تمام می‌شود.'
+                : 'پیشرفت بازی فعلی ذخیره نخواهد شد.'}
+            </p>
+            <div className="flex justify-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowExitConfirm(false);
+                  if (online) engine?.leaveOnlineRoom();
+                  else engine?.reset();
+                }}
+                className="cursor-pointer rounded-lg border-2 border-[var(--acc)] bg-[var(--acc)] px-3.5 py-1.5 text-xs font-bold text-white"
+              >
+                بله، برگرد
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowExitConfirm(false)}
+                className="cursor-pointer rounded-lg border-2 border-[var(--ink)] bg-[var(--card)] px-3.5 py-1.5 text-xs font-bold text-[var(--ink)]"
+              >
+                ادامه بازی
+              </button>
+            </div>
+          </div>
+        </div>
       )}
       <OfflineIndicator />
     </div>
