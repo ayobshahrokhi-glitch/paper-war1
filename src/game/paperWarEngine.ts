@@ -188,6 +188,10 @@ export class PaperWarEngine {
   private onlineMyReady = false;
   private onlineLoadedPlay = false;
 
+  private spriteImgs: Record<string, HTMLImageElement> = {};
+  private spriteDead: Record<string, HTMLCanvasElement> = {};
+  private spriteReady: Record<string, boolean> = {};
+
   constructor(canvas: HTMLCanvasElement, onChange: (snapshot: GameSnapshot) => void) {
     this.canvas = canvas;
     const context = canvas.getContext('2d');
@@ -200,11 +204,57 @@ export class PaperWarEngine {
     this.canvas.width = W * 2;
     this.canvas.height = H * 2;
 
+    this.preloadSprites();
     this.loadStorage();
     this.bindEvents();
     this.reset();
     this.lastFrame = now();
     this.loop();
+  }
+
+  private preloadSprites() {
+    const names = [
+      'tank',
+      'tank_hull',
+      'tank_turret',
+      'plane',
+      'heli',
+      'heli_body',
+      'man',
+      'truck',
+    ];
+    for (const k of names) {
+      const img = new Image();
+      img.decoding = 'async';
+      img.onload = () => {
+        this.spriteReady[k] = true;
+        try {
+          const off = document.createElement('canvas');
+          off.width = img.naturalWidth || 256;
+          off.height = img.naturalHeight || 256;
+          const ox = off.getContext('2d');
+          if (ox) {
+            ox.drawImage(img, 0, 0, off.width, off.height);
+            const id = ox.getImageData(0, 0, off.width, off.height);
+            const d = id.data;
+            for (let i = 0; i < d.length; i += 4) {
+              if (d[i + 3] > 0) {
+                const lum = (d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114) * 0.55;
+                d[i] = lum + 6;
+                d[i + 1] = lum + 4;
+                d[i + 2] = lum + 4;
+              }
+            }
+            ox.putImageData(id, 0, 0);
+            this.spriteDead[k] = off;
+          }
+        } catch {
+          // Fallback to normal sprite with reduced alpha if pixel read is restricted
+        }
+      };
+      img.src = `./sprites/${k}.png`;
+      this.spriteImgs[k] = img;
+    }
   }
 
   private loadStorage() {
@@ -1840,239 +1890,437 @@ export class PaperWarEngine {
   }
 
   private fig3(f: Figure, side: 'me' | 'en', t: number) {
-    const X = this.ctx;
     const k = f.t;
-    const P: [string, string] = f.dead
-      ? ['#777', '#2a2a2a']
-      : side === 'me'
-        ? ['#8fb2ee', '#1f4fa8']
-        : ['#ee9aa4', '#9b1f33'];
+    const img = this.spriteImgs[k];
+    if (!this.spriteReady[k] || !img) {
+      this.fig(k, f.x, f.y, side === 'me' ? '#1f4fa8' : '#b0263a');
+      return;
+    }
+
+    const X = this.ctx;
     const al = !f.dead;
+    const ph = f.x * 0.037 + f.y * 0.019;
+    const isMe = side === 'me';
     const fl = k === 'plane' || k === 'heli';
+
+    const dims: Record<FigType, [number, number]> = {
+      tank: [84, 58],
+      plane: [88, 62],
+      heli: [80, 69],
+      man: [49, 76],
+      truck: [80, 71],
+    };
+    const [dw, dh] = dims[k];
+    const shadowScale = fl && al ? 1 - Math.sin(t * 0.0046 + ph) * 0.1 : 1;
 
     X.save();
     X.translate(f.x, f.y);
-    this.el(0, 26, 32, 5, 'rgba(0,0,0,.18)');
     X.lineCap = 'round';
-    X.translate(0, al ? Math.sin(t * 0.004 + f.x) * (fl ? 3.5 : 0.7) : 0);
-    if (fl && al) X.rotate(Math.sin(t * 0.003 + f.x) * 0.05);
+    X.lineJoin = 'round';
 
-    if (k === 'tank') {
-      this.rr(-31, 4, 62, 15, 7, '#2b2b2b');
-      X.fillStyle = '#555';
-      for (let i = 0; i < 9; i++) {
-        const q = ((i * 7 + (al ? t * 0.03 : 0)) % 63) - 31;
-        X.fillRect(q, 4.5, 3, 2);
-        X.fillRect(q, 16.5, 3, 2);
-      }
-      for (let i = 0; i < 4; i++) this.wheel(-22 + i * 14, 11.5, 5, al ? -t * 0.012 + i : i);
-      this.rr(-27, -6, 54, 12, 4, this.gv(-6, 12, P[0], P[1]));
-      X.fillStyle = 'rgba(255,255,255,.35)';
-      X.fillRect(-24, -5, 48, 2);
-      this.el(-2, -10, 15, 8, this.gv(-18, 16, P[0], P[1]));
+    // Animated dashed placement ring matching the user's reference style
+    if (this.phase === 'place' && isMe && al) {
+      const dashShift = (t * 0.015) % 14;
       X.save();
-      X.translate(8, -10);
-      X.rotate(al ? Math.sin(t * 0.0015 + f.x) * 0.2 : 0.3);
-      this.rr(0, -2, 32, 4, 2, '#333');
-      if (al && Math.sin(t * 0.004 + f.x * 5) > 0.97) {
-        X.fillStyle = '#ffd24a';
+      X.strokeStyle = 'rgba(116, 146, 174, 0.78)';
+      X.lineWidth = 1.7;
+      X.setLineDash([7, 5]);
+      X.lineDashOffset = -dashShift;
+      X.beginPath();
+      X.ellipse(0, k === 'man' ? 24 : 14, k === 'man' ? 29 : 41, k === 'man' ? 11 : 17, 0, 0, 6.2832);
+      X.stroke();
+      X.restore();
+    }
+
+    // Soft team-tinted ground shadow oval so player vs enemy reads instantly
+    const shadowY = fl ? 27 : k === 'man' ? 26 : 20;
+    const srx = (k === 'man' ? 21 : 34) * shadowScale;
+    const sry = (k === 'man' ? 8 : 11.5) * shadowScale;
+    this.el(
+      0,
+      shadowY,
+      srx,
+      sry,
+      al
+        ? isMe
+          ? 'rgba(31, 79, 168, 0.14)'
+          : 'rgba(176, 38, 58, 0.14)'
+        : 'rgba(20, 22, 26, 0.24)',
+    );
+    if (al && this.phase !== 'place') {
+      X.strokeStyle = isMe ? 'rgba(31, 79, 168, 0.26)' : 'rgba(176, 38, 58, 0.28)';
+      X.lineWidth = 1.2;
+      X.beginPath();
+      X.ellipse(0, shadowY, srx, sry, 0, 0, 6.2832);
+      X.stroke();
+    }
+
+    // Sweeping ambient ground cones placed behind sprite
+    if (al && k === 'heli') {
+      const sw = Math.sin(t * 0.0028 + ph) * 11;
+      X.fillStyle = 'rgba(255, 240, 150, 0.18)';
+      X.beginPath();
+      X.moveTo(14, 10);
+      X.lineTo(-10 + sw, 52);
+      X.lineTo(36 + sw, 52);
+      X.lineTo(24, 9);
+      X.closePath();
+      X.fill();
+    } else if (al && k === 'truck') {
+      const flk = 0.15 + Math.sin(t * 0.016 + ph) * 0.03;
+      X.fillStyle = `rgba(255, 240, 150, ${flk})`;
+      X.beginPath();
+      X.moveTo(-29, 16);
+      X.lineTo(-68, 30);
+      X.lineTo(-46, 44);
+      X.lineTo(-16, 23);
+      X.closePath();
+      X.fill();
+    }
+
+    // Unit-specific lively 3D motion transform
+    const tankFire = k === 'tank' && al && Math.sin(t * 0.0038 + ph * 3.1) > 0.962;
+    const manFire = k === 'man' && al && Math.sin(t * 0.0085 + ph * 2.7) > 0.945;
+
+    if (al) {
+      if (k === 'plane') {
+        X.translate(Math.sin(t * 0.0029 + ph) * 2.6, Math.sin(t * 0.0046 + ph) * 4.4 - 4);
+        X.rotate(Math.sin(t * 0.0032 + ph) * 0.06);
+      } else if (k === 'heli') {
+        X.translate(Math.sin(t * 0.0023 + ph) * 2.2, Math.sin(t * 0.0052 + ph) * 4.6 - 4);
+        X.rotate(Math.sin(t * 0.003 + ph) * 0.045);
+      } else if (k === 'tank') {
+        const rumble = Math.sin(t * 0.02 + ph) * 0.65;
+        X.translate(0, rumble);
+      } else if (k === 'truck') {
+        const rumble = Math.sin(t * 0.026 + ph) * 0.7;
+        X.translate(0, rumble);
+        X.rotate(Math.sin(t * 0.013 + ph) * 0.012);
+      } else if (k === 'man') {
+        const breath = Math.sin(t * 0.0075 + ph) * 0.024;
+        X.translate(manFire ? 2.2 : 0, 26);
+        X.scale(1 - breath * 0.6, 1 + breath);
+        X.rotate(Math.sin(t * 0.0038 + ph) * 0.028);
+        X.translate(0, -26);
+      }
+    }
+
+    // ---- Articulated TANK (hull + moving treads + spinning road wheels + rotating turret) ----
+    if (k === 'tank' && this.spriteReady.tank_hull && this.spriteReady.tank_turret) {
+      const hullSrc = f.dead
+        ? this.spriteDead.tank_hull || this.spriteImgs.tank_hull
+        : this.spriteImgs.tank_hull;
+      const turSrc = f.dead
+        ? this.spriteDead.tank_turret || this.spriteImgs.tank_turret
+        : this.spriteImgs.tank_turret;
+
+      if (f.dead && !this.spriteDead.tank_hull) X.globalAlpha = 0.52;
+      X.drawImage(hullSrc, -dw / 2, -dh / 2, dw, dh);
+      X.globalAlpha = 1;
+
+      if (al) {
+        // Animated scrolling track tread cleats along bottom-left track curve
+        X.fillStyle = '#5e768f';
+        for (let i = 0; i < 7; i++) {
+          const u = ((i / 7) + t * 0.0007) % 1;
+          const tx = (-0.42 + u * 0.44) * dw + (0.04 * (1 - u)) * dw;
+          const ty = (-0.02 + u * 0.45) * dh + Math.sin(u * Math.PI) * 3.8;
+          X.save();
+          X.translate(tx, ty);
+          X.rotate(0.55);
+          X.fillRect(-1.8, -1, 3.6, 2);
+          X.restore();
+        }
+        // Moving tread links on visible front-right track underside
+        for (let i = 0; i < 4; i++) {
+          const u = ((i / 4) + t * 0.0009) % 1;
+          const tx = (0.08 + u * 0.14) * dw;
+          const ty = (0.39 - u * 0.08) * dh;
+          X.fillRect(tx - 1.4, ty - 0.8, 2.8, 1.6);
+        }
+
+        // 4 spinning road wheel spokes anchored squarely inside each wheel hub
+        const wheelNorms: Array<[number, number]> = [
+          [0.148, 0.644],
+          [0.247, 0.686],
+          [0.352, 0.769],
+          [0.461, 0.859],
+        ];
+        const wa = -t * 0.011 + ph;
+        for (let i = 0; i < wheelNorms.length; i++) {
+          const [nx, ny] = wheelNorms[i];
+          const wx = (nx - 0.5) * dw;
+          const wy = (ny - 0.5) * dh;
+          X.save();
+          X.translate(wx, wy);
+          X.rotate(-0.2);
+          const a = wa + i * 0.6;
+          X.strokeStyle = '#1b2436';
+          X.lineWidth = 1.4;
+          X.beginPath();
+          X.moveTo(-2.6 * Math.cos(a), -3.2 * Math.sin(a));
+          X.lineTo(2.6 * Math.cos(a), 3.2 * Math.sin(a));
+          X.moveTo(-2.6 * Math.cos(a + 1.57), -3.2 * Math.sin(a + 1.57));
+          X.lineTo(2.6 * Math.cos(a + 1.57), 3.2 * Math.sin(a + 1.57));
+          X.stroke();
+          X.fillStyle = '#dce6ef';
+          X.beginPath();
+          X.arc(Math.cos(a) * 1.9, Math.sin(a) * 2.2, 0.9, 0, 6.2832);
+          X.fill();
+          X.restore();
+        }
+      }
+
+      // Rotating real illustrated tank turret seated squarely on hull turret ring
+      const ringX = (0.525 - 0.5) * dw;
+      const ringY = (0.383 - 0.5) * dh;
+      const tw = 69;
+      const th = 38;
+      const turRot = al ? Math.sin(t * 0.0019 + ph) * 0.24 : 0.08;
+      const recoil = tankFire ? -3.4 : 0;
+
+      X.save();
+      X.translate(ringX, ringY);
+      X.rotate(turRot);
+      X.translate(recoil * 0.85, recoil * 0.42);
+      if (f.dead && !this.spriteDead.tank_turret) X.globalAlpha = 0.52;
+      // Offset so turret bottom center sits directly over ring pivot (0,0)
+      X.drawImage(turSrc, -tw * 0.36, -th * 0.58, tw, th);
+      X.globalAlpha = 1;
+
+      if (tankFire) {
+        const fx = tw * 0.62;
+        const fy = th * 0.34;
+        X.save();
+        X.translate(fx, fy);
+        X.rotate(0.45);
+        X.fillStyle = '#ffd659';
+        X.strokeStyle = '#d9532f';
+        X.lineWidth = 1.2;
         X.beginPath();
-        X.moveTo(32, 0);
-        X.lineTo(46, -7);
-        X.lineTo(40, 0);
-        X.lineTo(46, 7);
+        X.moveTo(0, 0);
+        X.lineTo(14, -7);
+        X.lineTo(9, -1);
+        X.lineTo(18, 0.5);
+        X.lineTo(9, 2.5);
+        X.lineTo(13, 8);
+        X.closePath();
         X.fill();
+        X.stroke();
+        X.restore();
       }
       X.restore();
-      this.el(-12, -14, 2.5, 2.5, al && Math.sin(t * 0.01) > 0 ? '#fff' : '#666');
-    } else if (k === 'plane') {
-      X.fillStyle = P[1];
-      X.beginPath();
-      X.moveTo(-4, 3);
-      X.lineTo(-22, 24);
-      X.lineTo(-12, 24);
-      X.lineTo(8, 3);
-      X.fill();
-      X.beginPath();
-      X.moveTo(-28, 0);
-      X.lineTo(-37, -15);
-      X.lineTo(-30, -15);
-      X.lineTo(-20, -3);
-      X.fill();
-      this.el(0, 0, 34, 7, this.gv(-8, 16, P[0], P[1]));
-      X.fillStyle = P[0];
-      X.beginPath();
-      X.moveTo(-4, -3);
-      X.lineTo(-18, -26);
-      X.lineTo(-9, -26);
-      X.lineTo(8, -3);
-      X.fill();
-      this.el(12, -3, 7, 3.5, '#bfe3ff');
-      X.fillStyle = 'rgba(255,255,255,.5)';
-      X.fillRect(-20, -2, 36, 1.5);
-      const a = t * 0.06;
-      X.fillStyle = 'rgba(50,50,50,.18)';
-      X.beginPath();
-      X.ellipse(36, 0, 3, 10, 0, 0, 6.3);
-      X.fill();
-      X.strokeStyle = '#222';
-      X.lineWidth = 2;
-      X.beginPath();
-      X.moveTo(36, -10 * Math.cos(a));
-      X.lineTo(36, 10 * Math.cos(a));
-      X.stroke();
-      this.el(35, 0, 3, 3, '#555');
+      X.restore();
+      return;
+    }
+
+    // ---- Articulated HELICOPTER (blade-free body + REAL spinning tail & main rotors) ----
+    if (k === 'heli' && this.spriteReady.heli_body) {
+      const bodySrc = f.dead
+        ? this.spriteDead.heli_body || this.spriteImgs.heli_body
+        : this.spriteImgs.heli_body;
+
+      // Tail rotor behind/on exact axle pin (norm 0.033, 0.238)
+      const tailX = (0.033 - 0.5) * dw;
+      const tailY = (0.238 - 0.5) * dh;
+      const tailSpin = al ? t * 0.075 + ph : 0.6;
+
+      if (f.dead && !this.spriteDead.heli_body) X.globalAlpha = 0.52;
+      X.drawImage(bodySrc, -dw / 2, -dh / 2, dw, dh);
+      X.globalAlpha = 1;
+
+      // Real spinning 2-blade tail rotor attached right on the axle pin
+      X.save();
+      X.translate(tailX, tailY);
       if (al) {
-        const g = X.createRadialGradient(-35, 0, 1, -35, 0, 16);
-        g.addColorStop(0, 'rgba(255,230,120,.9)');
-        g.addColorStop(1, 'rgba(255,120,0,0)');
-        X.fillStyle = g;
+        X.fillStyle = 'rgba(27, 36, 54, 0.14)';
         X.beginPath();
-        X.arc(-35, 0, 16, 0, 6.3);
+        X.ellipse(0, 0, 4.6, 11.2, 0.28, 0, 6.2832);
         X.fill();
-        const q = 6 + Math.random() * 8;
-        X.fillStyle = '#f39c12';
-        X.beginPath();
-        X.moveTo(-33, -3.5);
-        X.lineTo(-41 - q, 0);
-        X.lineTo(-33, 3.5);
-        X.fill();
-        X.fillStyle = '#f6e24a';
-        X.beginPath();
-        X.moveTo(-33, -1.8);
-        X.lineTo(-38 - q * 0.6, 0);
-        X.lineTo(-33, 1.8);
-        X.fill();
-        this.el(-4, 24, 2, 2, Math.sin(t * 0.01) > 0 ? '#f33' : '#511');
       }
-    } else if (k === 'heli') {
+      X.rotate(0.28);
+      for (const off of [0, 3.1416]) {
+        const rx = Math.cos(tailSpin + off) * 3.8;
+        const ry = Math.sin(tailSpin + off) * 10.6;
+        X.strokeStyle = '#1b2436';
+        X.lineWidth = 3.2;
+        X.beginPath();
+        X.moveTo(0, 0);
+        X.lineTo(rx, ry);
+        X.stroke();
+        X.strokeStyle = f.dead ? '#646870' : '#4a607a';
+        X.lineWidth = 1.4;
+        X.beginPath();
+        X.moveTo(rx * 0.25, ry * 0.25);
+        X.lineTo(rx * 0.9, ry * 0.9);
+        X.stroke();
+      }
+      this.el(0, 0, 2.2, 2.2, '#7d8a98');
+      X.strokeStyle = '#1b2436';
+      X.lineWidth = 1.2;
+      X.beginPath();
+      X.arc(0, 0, 2.2, 0, 6.2832);
+      X.stroke();
+      X.restore();
+
+      // Real spinning 4-blade isometric main rotor mounted right on mast cap (norm 0.645, 0.216)
+      const mastX = (0.645 - 0.5) * dw;
+      const mastY = (0.216 - 0.5) * dh;
+      const mainSpin = al ? t * 0.044 + ph : 0.48;
+      X.save();
+      X.translate(mastX, mastY);
+      X.rotate(-0.08);
       if (al) {
-        const w = Math.sin(t * 0.003) * 10;
-        X.fillStyle = 'rgba(255,240,150,.13)';
+        X.fillStyle = 'rgba(27, 36, 54, 0.09)';
         X.beginPath();
-        X.moveTo(-6, 9);
-        X.lineTo(-30 + w, 62);
-        X.lineTo(20 + w, 62);
-        X.lineTo(6, 9);
+        X.ellipse(0, 0, 39, 13, 0, 0, 6.2832);
         X.fill();
-      }
-      X.strokeStyle = '#333';
-      X.lineWidth = 2;
-      X.beginPath();
-      X.moveTo(-14, 16);
-      X.lineTo(14, 16);
-      X.moveTo(-8, 9);
-      X.lineTo(-8, 16);
-      X.moveTo(8, 9);
-      X.lineTo(8, 16);
-      X.stroke();
-      X.fillStyle = P[1];
-      X.beginPath();
-      X.moveTo(12, -5);
-      X.lineTo(42, -6);
-      X.lineTo(42, -1);
-      X.lineTo(12, 4);
-      X.fill();
-      this.el(0, 0, 19, 11, this.gv(-11, 22, P[0], P[1]));
-      this.el(-9, -2, 8, 6, '#bfe3ff');
-      this.el(-12, -4, 3, 2, 'rgba(255,255,255,.7)');
-      const a = al ? t * 0.04 : 0.7;
-      X.fillStyle = 'rgba(30,30,30,.12)';
-      X.beginPath();
-      X.ellipse(0, -16, 36, 6, 0, 0, 6.3);
-      X.fill();
-      X.strokeStyle = '#222';
-      X.lineWidth = 2.5;
-      X.beginPath();
-      X.moveTo(0, -11);
-      X.lineTo(0, -16);
-      for (const o of [0, 1.5708]) {
-        X.moveTo(36 * Math.cos(a + o), -16 + 6 * Math.sin(a + o));
-        X.lineTo(-36 * Math.cos(a + o), -16 - 6 * Math.sin(a + o));
-      }
-      X.moveTo(42, -3.5 + 7 * Math.sin(a * 2));
-      X.lineTo(42, -3.5 - 7 * Math.sin(a * 2));
-      X.stroke();
-      this.el(42, -7, 2.5, 2.5, al && Math.sin(t * 0.012) > 0 ? '#ff3b3b' : '#511');
-    } else if (k === 'man') {
-      X.translate(0, al ? -Math.abs(Math.sin(t * 0.01 + f.x)) * 1.5 : 0);
-      const w = al ? Math.sin(t * 0.01 + f.x) : 0;
-      X.strokeStyle = '#3a3a2a';
-      X.lineWidth = 4;
-      X.beginPath();
-      X.moveTo(-3, 8);
-      X.lineTo(-3 + 7 * w, 22);
-      X.moveTo(3, 8);
-      X.lineTo(3 - 7 * w, 22);
-      X.stroke();
-      this.el(-3 + 7 * w, 23, 4, 2, '#222');
-      this.el(3 - 7 * w, 23, 4, 2, '#222');
-      this.rr(-7, -9, 14, 19, 4, this.gv(-9, 19, P[0], P[1]));
-      X.fillStyle = 'rgba(0,0,0,.2)';
-      X.fillRect(-7, 2, 14, 2);
-      this.el(0, -14, 5.5, 5.5, '#f0c9a0');
-      this.el(2, -14.5, 1, 1, '#222');
-      X.fillStyle = P[1];
-      X.beginPath();
-      X.arc(0, -16, 6.5, 3.14, 6.28);
-      X.fill();
-      const rc = al && Math.sin(t * 0.012 + f.x * 3) > 0.9 ? -3 : 0;
-      X.strokeStyle = '#222';
-      X.lineWidth = 3;
-      X.beginPath();
-      X.moveTo(-8 + rc, 3);
-      X.lineTo(26 + rc, -4);
-      X.stroke();
-      X.strokeStyle = '#5a3b1e';
-      X.lineWidth = 4;
-      X.beginPath();
-      X.moveTo(-8 + rc, 3);
-      X.lineTo(2 + rc, 1);
-      X.stroke();
-      X.strokeStyle = P[1];
-      X.lineWidth = 3.5;
-      X.beginPath();
-      X.moveTo(4, -4);
-      X.lineTo(10, 0);
-      X.stroke();
-      if (rc) {
-        X.fillStyle = '#ffd24a';
+        X.strokeStyle = 'rgba(255, 255, 255, 0.42)';
+        X.lineWidth = 1.8;
         X.beginPath();
-        for (let i = 0; i < 8; i++) {
-          const r = i % 2 ? 3 : 8;
-          const q = i * 0.785;
-          X.lineTo(31 + r * Math.cos(q), -5 + r * Math.sin(q));
+        X.ellipse(0, 0, 37, 12, 0, mainSpin, mainSpin + 1.15);
+        X.stroke();
+        X.beginPath();
+        X.ellipse(0, 0, 37, 12, 0, mainSpin + 3.1416, mainSpin + 4.2916);
+        X.stroke();
+      }
+      for (const off of [0, 1.5708, 3.1416, 4.7124]) {
+        const bx = Math.cos(mainSpin + off) * 38;
+        const by = Math.sin(mainSpin + off) * 12.2;
+        const px = -Math.sin(mainSpin + off) * 2.2;
+        const py = Math.cos(mainSpin + off) * 0.9;
+        X.fillStyle = f.dead ? '#4a4e54' : '#263854';
+        X.strokeStyle = '#1b2436';
+        X.lineWidth = 1.4;
+        X.beginPath();
+        X.moveTo(-px * 0.6, -py * 0.6);
+        X.lineTo(bx - px, by - py);
+        X.lineTo(bx + px, by + py);
+        X.lineTo(px * 0.6, py * 0.6);
+        X.closePath();
+        X.fill();
+        X.stroke();
+      }
+      // Center mast cap nut
+      X.fillStyle = '#7f8c9a';
+      X.strokeStyle = '#1b2436';
+      X.lineWidth = 1.4;
+      X.beginPath();
+      X.ellipse(0, 0, 4.2, 2.3, 0, 0, 6.2832);
+      X.fill();
+      X.stroke();
+      X.restore();
+
+      X.restore();
+      return;
+    }
+
+    // ---- Draw standard crisp isometric sprite (plane, man, truck, or fallbacks) ----
+    const src = f.dead ? this.spriteDead[k] || img : img;
+    if (f.dead && !this.spriteDead[k]) X.globalAlpha = 0.52;
+    X.drawImage(src, -dw / 2, -dh / 2, dw, dh);
+    X.globalAlpha = 1;
+
+    // Live animated mechanical overlays anchored exactly to the sprite pixels
+    if (al) {
+      if (k === 'plane') {
+        const px = (0.14 - 0.5) * dw;
+        const py = (0.66 - 0.5) * dh;
+        const spin = t * 0.062 + ph;
+        X.save();
+        X.translate(px, py);
+        X.rotate(-0.48);
+        X.fillStyle = 'rgba(27, 36, 54, 0.14)';
+        X.beginPath();
+        X.ellipse(0, 0, 4.8, 15.5, 0, 0, 6.2832);
+        X.fill();
+        for (const off of [0, 3.1416]) {
+          const by = Math.sin(spin + off) * 15;
+          const bx = Math.cos(spin + off) * 2.8;
+          X.strokeStyle = '#1b2436';
+          X.lineWidth = 3;
+          X.beginPath();
+          X.moveTo(0, 0);
+          X.lineTo(bx, by);
+          X.stroke();
+          X.strokeStyle = '#dbe7f5';
+          X.lineWidth = 1.1;
+          X.beginPath();
+          X.moveTo(bx * 0.25, by * 0.25);
+          X.lineTo(bx * 0.9, by * 0.9);
+          X.stroke();
         }
-        X.fill();
-      }
-    } else {
-      X.translate(0, al ? Math.sin(t * 0.02 + f.x) * 0.8 : 0);
-      if (al) {
-        X.fillStyle = 'rgba(255,240,150,' + (0.16 + Math.random() * 0.05) + ')';
+        this.el(0, 0, 2.4, 2.4, '#b8293d');
+        X.restore();
+
+        this.el(
+          (0.86 - 0.5) * dw,
+          (0.68 - 0.5) * dh,
+          2.1,
+          2.1,
+          Math.sin(t * 0.011 + ph) > 0.25 ? '#ff4444' : 'rgba(90,25,25,0.4)',
+        );
+      } else if (k === 'man' && manFire) {
+        const gx = (0.04 - 0.5) * dw;
+        const gy = (0.36 - 0.5) * dh;
+        X.fillStyle = '#ffd659';
+        X.strokeStyle = '#d9532f';
+        X.lineWidth = 1;
         X.beginPath();
-        X.moveTo(30, 2);
-        X.lineTo(72, -8);
-        X.lineTo(72, 16);
-        X.lineTo(30, 6);
+        X.moveTo(gx, gy);
+        X.lineTo(gx - 11, gy - 5);
+        X.lineTo(gx - 7, gy);
+        X.lineTo(gx - 12, gy + 4);
+        X.closePath();
         X.fill();
+        X.stroke();
+      } else if (k === 'truck') {
+        // Spinning wheel spokes & tire lugs inside all 3 exact red-hub isometric wheels
+        const truckWheels: Array<[number, number, number, number]> = [
+          [0.404, 0.896, 4.8, 6.2],
+          [0.656, 0.692, 4.5, 6.0],
+          [0.805, 0.677, 4.5, 6.0],
+        ];
+        const wa = -t * 0.016 + ph;
+        for (let i = 0; i < truckWheels.length; i++) {
+          const [nx, ny, rx, ry] = truckWheels[i];
+          const wx = (nx - 0.5) * dw;
+          const wy = (ny - 0.5) * dh;
+          const a = wa + i * 0.5;
+          X.save();
+          X.translate(wx, wy);
+          X.rotate(0.28);
+          // Rotating crisp dark tire-tread dots around the rubber rim
+          for (let s = 0; s < 4; s++) {
+            const sa = a + s * 1.5708;
+            X.fillStyle = '#738294';
+            X.beginPath();
+            X.arc(Math.cos(sa) * rx, Math.sin(sa) * ry, 1.05, 0, 6.2832);
+            X.fill();
+          }
+          // Rotating bright spoke line across the red hub cap
+          X.strokeStyle = '#ffd9dd';
+          X.lineWidth = 1.25;
+          X.beginPath();
+          X.moveTo(-Math.cos(a) * rx * 0.55, -Math.sin(a) * ry * 0.55);
+          X.lineTo(Math.cos(a) * rx * 0.55, Math.sin(a) * ry * 0.55);
+          X.stroke();
+          X.strokeStyle = '#4a1520';
+          X.lineWidth = 1;
+          X.beginPath();
+          X.moveTo(-Math.cos(a + 1.57) * rx * 0.45, -Math.sin(a + 1.57) * ry * 0.45);
+          X.lineTo(Math.cos(a + 1.57) * rx * 0.45, Math.sin(a + 1.57) * ry * 0.45);
+          X.stroke();
+          X.restore();
+        }
+
+        // Subtle twin headlights glow
+        const on = Math.sin(t * 0.01 + ph) > -0.2;
+        if (on) {
+          this.el((0.12 - 0.5) * dw, (0.76 - 0.5) * dh, 2.2, 2.2, '#fff7ad');
+          this.el((0.26 - 0.5) * dw, (0.84 - 0.5) * dh, 2.2, 2.2, '#fff7ad');
+        }
       }
-      this.rr(-34, -14, 38, 26, 3, this.gv(-14, 26, P[0], P[1]));
-      X.strokeStyle = 'rgba(0,0,0,.2)';
-      X.lineWidth = 1;
-      X.beginPath();
-      for (let i = 1; i < 4; i++) {
-        X.moveTo(-34 + i * 9.5, -13);
-        X.lineTo(-34 + i * 9.5, 11);
-      }
-      X.stroke();
-      this.rr(5, -5, 26, 17, 4, this.gv(-5, 17, P[0], P[1]));
-      X.fillStyle = '#bfe3ff';
-      X.fillRect(20, -3, 9, 7);
-      X.fillStyle = '#333';
-      X.fillRect(32, -9, 3, 12);
-      this.el(31, 6, 2, 2, '#fff7b0');
-      this.el(-34, 6, 1.5, 2.5, al && Math.sin(t * 0.01) > 0 ? '#f33' : '#511');
-      for (const c of [-22, -6, 20]) this.wheel(c, 13, 6, al ? -t * 0.012 : c);
     }
 
     X.restore();
@@ -2109,25 +2357,25 @@ export class PaperWarEngine {
       return;
     }
     if (f.t === 'tank') {
-      if (R() < 0.2) sp(-30, -4, '#888', 2.5, 5, -22, 0.9);
-      if (R() < 0.15) sp(-28, 18, '#c9b48a', 2, 5, -8, 1.2, -25);
+      if (R() < 0.2) sp(-24, -14, '#8894a0', 2.4, 5, -20, 0.95);
+      if (R() < 0.14) sp(-26, 12, '#c9b48a', 2, 4.5, -6, 1.2, -18);
     } else if (f.t === 'truck') {
-      if (R() < 0.25) sp(33, -9, '#555', 2.5, 6, -26, 0.8);
-      if (R() < 0.15) sp(-30, 18, '#c9b48a', 2, 5, -8, 1.2, -25);
+      if (R() < 0.22) sp(31, -4, '#6e7782', 2.3, 5.5, -24, 0.85);
+      if (R() < 0.12) sp(24, 16, '#c9b48a', 2, 4, -6, 1.2, 16);
     } else if (f.t === 'plane') {
-      if (R() < 0.55) sp(-44, 0, '#444', 3, 8, -14, 0.7);
-      if (R() < 0.4) {
+      if (R() < 0.42) sp(24, -14, '#8592a6', 2.6, 6.5, -10, 0.78, 20);
+      if (R() < 0.18) {
         this.parts.push({
-          x: f.x - 40,
-          y: f.y,
-          vx: -60 - R() * 50,
-          vy: (R() - 0.5) * 60,
-          l: 0.7,
+          x: f.x + 22,
+          y: f.y - 10,
+          vx: 30 + R() * 25,
+          vy: -14 + (R() - 0.5) * 20,
+          l: 0.45,
           c: '#ffd24a',
         });
       }
-    } else if (f.t === 'heli' && R() < 0.1) {
-      sp(40, -3, '#999', 2, 4, -10, 1);
+    } else if (f.t === 'heli' && R() < 0.12) {
+      sp(-32, -16, '#a0aab5', 2, 4, -10, 1.0);
     }
   }
 

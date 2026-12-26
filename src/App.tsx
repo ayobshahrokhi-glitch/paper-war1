@@ -11,6 +11,7 @@ import {QUICK_EMOJIS, sendRoomEmojiReaction} from './lib/onlineRooms';
 import {ApkBuilderModal} from './components/ApkBuilderModal';
 import {CampaignModal} from './components/CampaignModal';
 import {OfflineIndicator} from './components/OfflineIndicator';
+import {ONBOARDING_STORAGE_KEY, OnboardingModal} from './components/OnboardingModal';
 import {OnlineChatPanel} from './components/OnlineChatPanel';
 import {OnlineRoomModal} from './components/OnlineRoomModal';
 import {isNativeAndroidApp} from './lib/platform';
@@ -55,6 +56,22 @@ export default function App() {
   const [emojiBursts, setEmojiBursts] = useState<EmojiBurst[]>([]);
   const [postShotBarId, setPostShotBarId] = useState<string | null>(null);
   const [showExitConfirm, setShowExitConfirm] = useState(false);
+  const [showOnboarding, setShowOnboarding] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem(ONBOARDING_STORAGE_KEY) !== '1';
+    } catch {
+      return false;
+    }
+  });
+
+  const dismissOnboarding = useCallback(() => {
+    try {
+      window.localStorage.setItem(ONBOARDING_STORAGE_KEY, '1');
+    } catch {
+      // Ignore storage errors in restricted webviews
+    }
+    setShowOnboarding(false);
+  }, []);
 
   useEffect(() => {
     chatOpenRef.current = chatOpen;
@@ -132,6 +149,10 @@ export default function App() {
     ).Capacitor?.Plugins?.App;
 
     const handleBack = () => {
+      if (showOnboarding) {
+        dismissOnboarding();
+        return;
+      }
       if (showExitConfirm) {
         setShowExitConfirm(false);
         return;
@@ -191,6 +212,8 @@ export default function App() {
       removeListener?.();
     };
   }, [
+    showOnboarding,
+    dismissOnboarding,
     showExitConfirm,
     showPrivacyModal,
     showStatsModal,
@@ -648,6 +671,10 @@ export default function App() {
             onToggleMute={() => engine?.toggleMute()}
             onResetDefaults={() => engine?.resetDefaults()}
             onResetWins={() => engine?.resetWins()}
+            onOpenTutorial={() => {
+              setShowSettings(false);
+              setShowOnboarding(true);
+            }}
             onOpenPrivacy={() => {
               setShowSettings(false);
               setShowPrivacyModal(true);
@@ -669,6 +696,7 @@ export default function App() {
 
       <PrivacyPolicyModal open={showPrivacyModal} onClose={() => setShowPrivacyModal(false)} />
       <StatsModal open={showStatsModal} onClose={() => setShowStatsModal(false)} />
+      <OnboardingModal open={showOnboarding} onFinish={dismissOnboarding} />
       {!isNativeAndroidApp() && (
         <ApkBuilderModal open={showApkModal} onClose={() => setShowApkModal(false)} />
       )}

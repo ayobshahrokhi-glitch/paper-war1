@@ -15,8 +15,9 @@
 -------------------------------------------
 - در مک/لینوکس:
     base64 -i release.keystore | tr -d '\n' > keystore.b64
-- در ویندوز (PowerShell):
-    [Convert]::ToBase64String([IO.File]::ReadAllBytes("release.keystore")) > keystore.b64
+- در ویندوز (PowerShell / CMD):
+    powershell -NoProfile -Command "[Convert]::ToBase64String([IO.File]::ReadAllBytes('release.keystore')) | Set-Clipboard"
+    (متن مستقیم در کلیپ‌بورد کپی می‌شود؛ داخل GitHub Secret فقط Ctrl+V بزنید.)
 
 قدم ۳: اضافه کردن ۴ Secret در GitHub
 ------------------------------------

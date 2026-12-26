@@ -19,6 +19,7 @@ interface SettingsModalProps {
   onResetDefaults: () => void;
   onResetWins: () => void;
   onOpenPrivacy?: () => void;
+  onOpenTutorial?: () => void;
   onClose: () => void;
 }
 
@@ -34,6 +35,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onResetDefaults,
   onResetWins,
   onOpenPrivacy,
+  onOpenTutorial,
   onClose,
 }) => {
   if (!open) return null;
@@ -151,6 +153,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           >
             صفر کردن امتیازها
           </button>
+          {onOpenTutorial && (
+            <button
+              type="button"
+              onClick={onOpenTutorial}
+              className="cursor-pointer rounded-lg border-2 border-[var(--ink)] bg-[var(--card)] px-2.5 py-1.5 text-sm text-[var(--ink)]"
+            >
+              راهنمای بازی
+            </button>
+          )}
           {onOpenPrivacy && (
             <button
               type="button"
