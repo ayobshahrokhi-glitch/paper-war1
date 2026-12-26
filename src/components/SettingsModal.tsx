@@ -129,7 +129,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       className="flex-1 cursor-pointer accent-[var(--ink)]"
                     />
                     <b className="min-w-[74px] text-left text-xs">
-                      {item.type === 'iq' ? `${iqName(Number(val))} (${val})` : val}
+                      {item.type === 'iq'
+                        ? `${iqName(Number(val))} (${val})`
+                        : item.key === 'iconScale'
+                          ? `${Math.round(Number(val) * 100)}%`
+                          : val}
                     </b>
                   </div>
                 )}

@@ -478,10 +478,15 @@ export class PaperWarEngine {
     return this.who === 'p1' ? [M + 40, H - 40] : [40, M - 40];
   }
 
+  private iconScale(): number {
+    return clamp(this.S.iconScale ?? DEFAULT_SETTINGS.iconScale, 0.45, 1.45);
+  }
+
   private free(L: Figure[], x: number, y: number, ex?: Figure) {
+    const sc = clamp(this.iconScale(), 0.55, 1.12);
     return (
       !this.S.noOv ||
-      L.every((f) => f === ex || Math.abs(f.x - x) >= 80 || Math.abs(f.y - y) >= 56)
+      L.every((f) => f === ex || Math.abs(f.x - x) >= 80 * sc || Math.abs(f.y - y) >= 56 * sc)
     );
   }
 
@@ -1262,7 +1267,12 @@ export class PaperWarEngine {
       }
       const L = this.cur();
       const [a, b] = this.area();
-      const f = L.find((item) => Math.abs(p.x - item.x) < 36 && Math.abs(p.y - item.y) < 28);
+      const sc = this.iconScale();
+      const f = L.find(
+        (item) =>
+          Math.abs(p.x - item.x) < Math.max(22, 36 * sc) &&
+          Math.abs(p.y - item.y) < Math.max(18, 28 * sc),
+      );
       if (f) {
         this.drag = f;
         f.ox = f.x - p.x;
@@ -1290,8 +1300,12 @@ export class PaperWarEngine {
     } else if (this.phase === 'play' && !this.busy && (this.mode === 'two' || this.turn === 'me')) {
       if (this.puMode === 'shield') {
         const L = this.turn === 'me' ? this.mine : this.enemy;
+        const sc = this.iconScale();
         const f = L.find(
-          (item) => !item.dead && Math.abs(p.x - item.x) < 40 && Math.abs(p.y - item.y) < 30,
+          (item) =>
+            !item.dead &&
+            Math.abs(p.x - item.x) < Math.max(24, 40 * sc) &&
+            Math.abs(p.y - item.y) < Math.max(18, 30 * sc),
         );
         if (f) {
           f.sh = 1;
@@ -1820,19 +1834,23 @@ export class PaperWarEngine {
 
   private fig(t: FigType, x: number, y: number, col: string) {
     const X = this.ctx;
+    const sc = this.iconScale();
+    X.save();
+    X.translate(x, y);
+    X.scale(sc, sc);
     X.strokeStyle = col;
     X.lineWidth = 2.2;
     X.lineCap = 'round';
     X.lineJoin = 'round';
     X.beginPath();
     const L = (a: number, b: number, c: number, d: number) => {
-      X.moveTo(x + a, y + b);
-      X.lineTo(x + c, y + d);
+      X.moveTo(a, b);
+      X.lineTo(c, d);
     };
-    const R = (a: number, b: number, w: number, h: number) => X.rect(x + a, y + b, w, h);
+    const R = (a: number, b: number, w: number, h: number) => X.rect(a, b, w, h);
     const O = (a: number, b: number, r: number) => {
-      X.moveTo(x + a + r, y + b);
-      X.arc(x + a, y + b, r, 0, 6.3);
+      X.moveTo(a + r, b);
+      X.arc(a, b, r, 0, 6.3);
     };
     if (t === 'tank') {
       R(-26, -2, 52, 12);
@@ -1842,11 +1860,11 @@ export class PaperWarEngine {
       O(0, 14, 4);
       O(18, 14, 4);
     } else if (t === 'plane') {
-      X.moveTo(x - 34, y - 4);
-      X.lineTo(x + 16, y - 6);
-      X.quadraticCurveTo(x + 38, y - 3, x + 38, y + 1);
-      X.quadraticCurveTo(x + 30, y + 7, x + 10, y + 7);
-      X.lineTo(x - 34, y + 3);
+      X.moveTo(-34, -4);
+      X.lineTo(16, -6);
+      X.quadraticCurveTo(38, -3, 38, 1);
+      X.quadraticCurveTo(30, 7, 10, 7);
+      X.lineTo(-34, 3);
       X.closePath();
       L(-34, -4, -42, -20);
       L(-42, -20, -30, -19);
@@ -1860,14 +1878,14 @@ export class PaperWarEngine {
       L(-4, -6, -14, -22);
       L(-14, -22, -6, -22);
       L(-6, -22, 10, -6);
-      X.moveTo(x + 4, y - 6);
-      X.quadraticCurveTo(x + 12, y - 14, x + 20, y - 6);
+      X.moveTo(4, -6);
+      X.quadraticCurveTo(12, -14, 20, -6);
       L(40, -9, 40, 9);
       O(-8, -1, 1.5);
       O(-1, -1, 1.5);
       O(6, -1, 1.5);
     } else if (t === 'heli') {
-      X.ellipse(x, y, 17, 10, 0, 0, 6.3);
+      X.ellipse(0, 0, 17, 10, 0, 0, 6.3);
       L(14, 0, 38, -5);
       L(-26, -15, 26, -15);
       L(0, -10, 0, -15);
@@ -1887,6 +1905,7 @@ export class PaperWarEngine {
       O(18, 14, 5);
     }
     X.stroke();
+    X.restore();
   }
 
   private fig3(f: Figure, side: 'me' | 'en', t: number) {
@@ -1913,8 +1932,10 @@ export class PaperWarEngine {
     const [dw, dh] = dims[k];
     const shadowScale = fl && al ? 1 - Math.sin(t * 0.0046 + ph) * 0.1 : 1;
 
+    const sc = this.iconScale();
     X.save();
     X.translate(f.x, f.y);
+    X.scale(sc, sc);
     X.lineCap = 'round';
     X.lineJoin = 'round';
 
@@ -2020,7 +2041,7 @@ export class PaperWarEngine {
 
       if (al) {
         // Animated scrolling track tread cleats along bottom-left track curve
-        X.fillStyle = '#5e768f';
+        X.fillStyle = '#6c735e';
         for (let i = 0; i < 7; i++) {
           const u = ((i / 7) + t * 0.0007) % 1;
           const tx = (-0.42 + u * 0.44) * dw + (0.04 * (1 - u)) * dw;
@@ -2328,6 +2349,7 @@ export class PaperWarEngine {
 
   private emit(f: Figure) {
     const R = Math.random;
+    const sc = this.iconScale();
     const sp = (
       x: number,
       y: number,
@@ -2339,8 +2361,8 @@ export class PaperWarEngine {
       vx?: number,
     ) =>
       this.parts.push({
-        x: f.x + x,
-        y: f.y + y,
+        x: f.x + x * sc,
+        y: f.y + y * sc,
         vx: vx ?? -8 + R() * 10,
         vy,
         l: 1,
@@ -2381,16 +2403,19 @@ export class PaperWarEngine {
 
   private cross(f: Figure, col: string, p: number) {
     const X = this.ctx;
+    const sc = this.iconScale();
+    const hx = 40 * sc;
+    const hy = 30 * sc;
     const a = clamp(p * 2, 0, 1);
     const b = clamp(p * 2 - 1, 0, 1);
     X.strokeStyle = col;
-    X.lineWidth = 3;
+    X.lineWidth = Math.max(2, 3 * sc);
     X.beginPath();
-    X.moveTo(f.x - 40, f.y - 30);
-    X.lineTo(f.x - 40 + 80 * a, f.y - 30 + 60 * a);
+    X.moveTo(f.x - hx, f.y - hy);
+    X.lineTo(f.x - hx + hx * 2 * a, f.y - hy + hy * 2 * a);
     if (b > 0) {
-      X.moveTo(f.x + 40, f.y - 30);
-      X.lineTo(f.x + 40 - 80 * b, f.y - 30 + 60 * b);
+      X.moveTo(f.x + hx, f.y - hy);
+      X.lineTo(f.x + hx - hx * 2 * b, f.y - hy + hy * 2 * b);
     }
     X.stroke();
   }
@@ -2632,7 +2657,7 @@ export class PaperWarEngine {
         X.lineWidth = 2.5;
         X.fillStyle = 'rgba(80,170,255,.13)';
         X.beginPath();
-        X.arc(f.x, f.y, 35 + Math.sin(t * 0.006) * 1.5, 0, 6.3);
+        X.arc(f.x, f.y, 35 * this.iconScale() + Math.sin(t * 0.006) * 1.5, 0, 6.3);
         X.fill();
         X.stroke();
       }

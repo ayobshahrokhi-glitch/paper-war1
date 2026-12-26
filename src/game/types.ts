@@ -23,6 +23,7 @@ export interface GameSettings {
   vol: number;
   pu: number;
   music: number;
+  iconScale: number;
   m?: GameMode;
   s?: number;
   g?: number;
@@ -132,6 +133,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
   vol: 1,
   pu: 1,
   music: 0.5,
+  iconScale: 0.8,
 };
 
 export const LEVEL_NAMES: readonly string[] = [
@@ -174,6 +176,7 @@ export type SettingKey =
   | 'reveal'
   | 'paper'
   | 'gfx'
+  | 'iconScale'
   | 'fx'
   | 'vol'
   | 'music'
@@ -244,6 +247,7 @@ export const SETTINGS_SCHEMA: SettingSchemaItem[] = [
       [0, 'ساده'],
     ],
   },
+  {key: 'iconScale', label: 'اندازهٔ شکل‌ها (آیکن‌ها)', type: 'num', range: [0.45, 1.45, 0.05]},
   {key: 'fx', label: 'دود، آتش، انفجار و لرزش', type: 'chk'},
   {key: 'vol', label: 'بلندی صدا', type: 'num', range: [0, 1, 0.1]},
   {key: 'music', label: 'موسیقی و صدای محیط', type: 'num', range: [0, 1, 0.1]},
