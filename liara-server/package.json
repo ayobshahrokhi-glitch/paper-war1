@@ -1,0 +1,18 @@
+{
+  "name": "paper-war-liara-server",
+  "version": "1.0.0",
+  "private": true,
+  "description": "سرور اختصاصی بازی آنلاین جنگ کاغذی برای اجرا روی لیارا (بدون نیاز به فیلترشکن در ایران)",
+  "main": "server.js",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "express": "^4.21.2",
+    "ws": "^8.18.0"
+  }
+}

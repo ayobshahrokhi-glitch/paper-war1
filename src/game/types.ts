@@ -24,6 +24,7 @@ export interface GameSettings {
   pu: number;
   music: number;
   iconScale: number;
+  bgOpacity: number;
   m?: GameMode;
   s?: number;
   g?: number;
@@ -134,6 +135,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
   pu: 1,
   music: 0.5,
   iconScale: 0.8,
+  bgOpacity: 0.25,
 };
 
 export const LEVEL_NAMES: readonly string[] = [
@@ -175,6 +177,7 @@ export type SettingKey =
   | 'auto'
   | 'reveal'
   | 'paper'
+  | 'bgOpacity'
   | 'gfx'
   | 'iconScale'
   | 'fx'
@@ -238,6 +241,7 @@ export const SETTINGS_SCHEMA: SettingSchemaItem[] = [
       ['grid', 'شطرنجی'],
     ],
   },
+  {key: 'bgOpacity', label: 'رنگ و وضوح پس‌زمینه بیابان', type: 'num', range: [0, 1, 0.05]},
   {
     key: 'gfx',
     label: 'سبک شکل‌ها',

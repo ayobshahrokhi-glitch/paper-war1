@@ -28,11 +28,11 @@ interface EmojiBurst {
 }
 
 const sideBtnBase =
-  'w-full cursor-pointer rounded-lg border-2 border-[var(--ink)] bg-[var(--card)] px-2 py-1 text-center text-[11px] font-medium leading-tight text-[var(--ink)] transition active:scale-95 disabled:cursor-default disabled:opacity-40 sm:px-2.5 sm:py-1.5 sm:text-xs';
+  'w-full cursor-pointer rounded-lg border-2 border-[var(--ink)] bg-[var(--card)] px-1.5 py-1 text-center text-[10px] font-medium leading-tight text-[var(--ink)] transition active:scale-95 disabled:cursor-default disabled:opacity-40 sm:px-2 sm:py-1 sm:text-[11px]';
 const sideBtnOn =
-  'w-full cursor-pointer rounded-lg border-2 border-[var(--ink)] bg-[var(--ink)] px-2 py-1 text-center text-[11px] font-bold leading-tight text-[var(--bg)] transition active:scale-95 disabled:cursor-default disabled:opacity-40 sm:px-2.5 sm:py-1.5 sm:text-xs';
+  'w-full cursor-pointer rounded-lg border-2 border-[var(--ink)] bg-[var(--ink)] px-1.5 py-1 text-center text-[10px] font-bold leading-tight text-[var(--bg)] transition active:scale-95 disabled:cursor-default disabled:opacity-40 sm:px-2 sm:py-1 sm:text-[11px]';
 const sideBtnAcc =
-  'inline-flex w-full cursor-pointer items-center justify-center gap-1 rounded-lg border-2 border-[var(--acc)] bg-[var(--card)] px-2 py-1 text-center text-[11px] font-bold leading-tight text-[var(--acc)] transition active:scale-95 sm:px-2.5 sm:py-1.5 sm:text-xs';
+  'inline-flex w-full cursor-pointer items-center justify-center gap-1 rounded-lg border-2 border-[var(--acc)] bg-[var(--card)] px-1.5 py-1 text-center text-[10px] font-bold leading-tight text-[var(--acc)] transition active:scale-95 sm:px-2 sm:py-1 sm:text-[11px]';
 const floatPowerBtn =
   'shrink-0 cursor-pointer whitespace-nowrap rounded-xl border-2 border-[var(--ink)] bg-white/95 px-2.5 py-1 text-[11px] font-bold text-[#1d2a44] shadow-sm transition active:scale-95 sm:px-3 sm:py-1.5 sm:text-xs';
 
@@ -252,7 +252,7 @@ export default function App() {
   return (
     <div
       className={`flex h-full w-full flex-col overflow-hidden ${
-        isFullscreenPlay ? 'gap-0 bg-[#fbfbf6] p-0' : 'gap-1.5 p-1.5 sm:gap-2 sm:p-2'
+        isFullscreenPlay ? 'gap-0 bg-[#fbfbf6] p-0' : 'gap-1 p-1 sm:gap-1.5 sm:p-1.5'
       }`}
     >
       {/* Top 1-line status ONLY before game starts (no scoreboard before end!) */}
@@ -282,7 +282,7 @@ export default function App() {
       {/* Main layout: vertical right sidebar + left board during placement; fullscreen white paper with top power-ups & bottom chat/emojis during play/over */}
       <div
         className={`relative flex min-h-0 w-full flex-1 ${
-          isFullscreenPlay ? 'flex-col items-center justify-between' : 'flex-row items-stretch justify-between gap-2'
+          isFullscreenPlay ? 'flex-col items-center justify-between' : 'flex-row items-stretch justify-between gap-1 sm:gap-1.5'
         }`}
       >
         {/* Top bar during play: 1-line status pill + horizontal power-up buttons in the white area */}
@@ -327,11 +327,11 @@ export default function App() {
         {/* Right vertical sidebar ONLY during placement phase */}
         {!isFullscreenPlay && snap && (
           <aside
-            className={`flex min-h-0 shrink-0 flex-col gap-1.5 overflow-y-auto ${
-              online ? 'w-[146px] sm:w-[224px]' : 'w-[132px] sm:w-[178px]'
+            className={`flex min-h-0 shrink-0 flex-col gap-1 overflow-y-auto ${
+              online ? 'w-[126px] sm:w-[186px]' : 'w-[98px] sm:w-[128px]'
             }`}
           >
-            <div className="flex shrink-0 flex-col gap-1.5">
+            <div className="flex shrink-0 flex-col gap-1">
               {!online && snap.who === 'p1' && snap.camp == null && (
                 <>
                   <button

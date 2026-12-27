@@ -131,7 +131,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     <b className="min-w-[74px] text-left text-xs">
                       {item.type === 'iq'
                         ? `${iqName(Number(val))} (${val})`
-                        : item.key === 'iconScale'
+                        : item.key === 'iconScale' || item.key === 'bgOpacity'
                           ? `${Math.round(Number(val) * 100)}%`
                           : val}
                     </b>

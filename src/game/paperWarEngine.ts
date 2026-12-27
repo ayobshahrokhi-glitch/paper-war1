@@ -191,6 +191,8 @@ export class PaperWarEngine {
   private spriteImgs: Record<string, HTMLImageElement> = {};
   private spriteDead: Record<string, HTMLCanvasElement> = {};
   private spriteReady: Record<string, boolean> = {};
+  private desertBgImg: HTMLImageElement | null = null;
+  private desertBgReady = false;
 
   constructor(canvas: HTMLCanvasElement, onChange: (snapshot: GameSnapshot) => void) {
     this.canvas = canvas;
@@ -255,6 +257,14 @@ export class PaperWarEngine {
       img.src = `./sprites/${k}.png`;
       this.spriteImgs[k] = img;
     }
+
+    const bgImg = new Image();
+    bgImg.decoding = 'async';
+    bgImg.onload = () => {
+      this.desertBgReady = true;
+    };
+    bgImg.src = './sprites/desert_bg.jpg';
+    this.desertBgImg = bgImg;
   }
 
   private loadStorage() {
@@ -480,6 +490,10 @@ export class PaperWarEngine {
 
   private iconScale(): number {
     return clamp(this.S.iconScale ?? DEFAULT_SETTINGS.iconScale, 0.45, 1.45);
+  }
+
+  private bgOpacity(): number {
+    return clamp(this.S.bgOpacity ?? DEFAULT_SETTINGS.bgOpacity, 0, 1);
   }
 
   private free(L: Figure[], x: number, y: number, ex?: Figure) {
@@ -2569,6 +2583,227 @@ export class PaperWarEngine {
     X.restore();
   }
 
+  private drawDesertBackdrop(t: number, vis: number) {
+    if (vis <= 0.005) return;
+    const X = this.ctx;
+    X.save();
+    X.lineCap = 'round';
+    X.lineJoin = 'round';
+
+    // Real aerial desert sand dune photograph with user-adjustable clarity/color intensity
+    if (this.desertBgReady && this.desertBgImg) {
+      X.save();
+      X.globalAlpha = vis;
+      X.drawImage(this.desertBgImg, -4, -4, W + 8, H + 8);
+      X.restore();
+    } else {
+      X.save();
+      X.globalAlpha = vis * 0.4;
+      X.fillStyle = '#e7c896';
+      X.fillRect(0, 0, W, H);
+      X.restore();
+    }
+
+    // Scale live animated doodle elements gracefully with background clarity
+    const elAlpha = clamp(0.32 + vis * 0.68, 0, 1);
+
+    // Gentle soft sunlight glow in the upper-left corner near the childlike sun
+    const sunX = 58;
+    const sunY = 54;
+    const sunGlow = X.createRadialGradient(sunX, sunY, 8, sunX, sunY, 96);
+    sunGlow.addColorStop(0, `rgba(255, 226, 92, ${0.26 * elAlpha})`);
+    sunGlow.addColorStop(0.55, `rgba(255, 234, 140, ${0.09 * elAlpha})`);
+    sunGlow.addColorStop(1, 'rgba(255, 234, 140, 0)');
+    X.fillStyle = sunGlow;
+    X.beginPath();
+    X.arc(sunX, sunY, 96, 0, 6.2832);
+    X.fill();
+
+    // Gentle wind breeze streaks drifting left-to-right across the desert
+    X.strokeStyle = `rgba(255, 248, 228, ${0.34 * elAlpha})`;
+    X.lineWidth = 1.1;
+    const gusts: Array<[number, number, number, number]> = [
+      [118, 0.024, 52, 0],
+      [252, 0.032, 64, 140],
+      [414, 0.027, 56, 260],
+      [548, 0.036, 62, 70],
+    ];
+    for (const [gy, sp, len, off] of gusts) {
+      const gx = ((t * sp + off) % (W + 140)) - 70;
+      const wave = Math.sin(t * 0.002 + off) * 3.2;
+      X.beginPath();
+      X.moveTo(gx, gy + wave);
+      X.quadraticCurveTo(gx + len * 0.45, gy - 5 + wave, gx + len, gy + 2 + wave);
+      X.stroke();
+    }
+
+    // Rooted desert thorn bushes perched organically on the real dunes, swaying with the wind
+    const drawThornBush = (bx: number, by: number, scale: number, seed: number) => {
+      const sway = Math.sin(t * 0.0024 + seed) * 0.22 + 0.16 + Math.sin(t * 0.0056 + seed * 1.7) * 0.07;
+      X.save();
+      X.translate(bx, by);
+      X.scale(scale, scale);
+      // Tiny grounding shadow on sand
+      X.fillStyle = `rgba(92, 62, 28, ${0.18 * elAlpha})`;
+      X.beginPath();
+      X.ellipse(2, 1.5, 8.5, 2.8, 0, 0, 6.2832);
+      X.fill();
+      X.strokeStyle = `rgba(96, 74, 42, ${0.5 * elAlpha})`;
+      X.lineWidth = 1.35;
+      const branches: Array<[number, number, number]> = [
+        [-0.56, 11, -3],
+        [-0.18, 15, 0],
+        [0.24, 14, 2],
+        [0.62, 10, 4],
+      ];
+      for (const [ang, len, ox] of branches) {
+        const a = ang + sway;
+        const ex = ox + Math.sin(a) * len;
+        const ey = -Math.cos(a) * len;
+        X.beginPath();
+        X.moveTo(ox * 0.3, 0);
+        X.quadraticCurveTo(ox * 0.6 + sway * 5, -len * 0.45, ex, ey);
+        X.stroke();
+        const mx = (ox * 0.3 + ex) * 0.55;
+        const my = ey * 0.55;
+        X.beginPath();
+        X.moveTo(mx, my);
+        X.lineTo(mx + Math.sin(a + 0.85) * 4.2, my - Math.cos(a + 0.85) * 4.2);
+        X.moveTo(mx, my);
+        X.lineTo(mx + Math.sin(a - 0.85) * 3.8, my - Math.cos(a - 0.85) * 3.8);
+        X.stroke();
+      }
+      X.restore();
+    };
+
+    const bushes: Array<[number, number, number, number]> = [
+      [168, 140, 0.58, 0.4],
+      [72, 224, 0.82, 1.2],
+      [332, 206, 0.72, 2.3],
+      [286, 286, 0.86, 0.9],
+      [112, 368, 0.9, 3.1],
+      [348, 392, 0.78, 1.7],
+      [66, 512, 0.96, 0.2],
+      [246, 542, 0.88, 2.6],
+      [344, 578, 0.92, 3.9],
+    ];
+    for (const [bx, by, sc, sd] of bushes) {
+      drawThornBush(bx, by, sc, sd);
+    }
+
+    // Two tiny tumbleweeds (thorn balls) rolling & hopping across the sand with the wind
+    const tumbleweeds: Array<[number, number, number, number]> = [
+      [272, 0.028, 6.4, 12],
+      [564, 0.034, 7.6, 190],
+    ];
+    for (const [baseY, sp, r, off] of tumbleweeds) {
+      const tx = ((t * sp + off) % (W + 44)) - 22;
+      const bounce = Math.abs(Math.sin(t * 0.0048 + off)) * 5;
+      const ty = baseY - bounce - Math.sin(tx * 0.028) * 5;
+      const rot = tx * 0.15;
+      // Ground shadow under hopping tumbleweed
+      X.fillStyle = `rgba(92, 62, 28, ${0.15 * elAlpha})`;
+      X.beginPath();
+      X.ellipse(tx + 1, baseY - Math.sin(tx * 0.028) * 5 + 4, r * 0.9, r * 0.3, 0, 0, 6.2832);
+      X.fill();
+
+      X.save();
+      X.translate(tx, ty);
+      X.rotate(rot);
+      X.strokeStyle = `rgba(104, 76, 40, ${0.52 * elAlpha})`;
+      X.lineWidth = 1.05;
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * 6.2832;
+        X.beginPath();
+        X.arc(Math.cos(a) * r * 0.35, Math.sin(a) * r * 0.35, r * 0.55, a, a + 2.3);
+        X.stroke();
+      }
+      X.restore();
+    }
+
+    // Gliding flapping crows flying across the sky/desert
+    const crows: Array<[number, number, number, number, number]> = [
+      [108, 0.019, 1, 0.95, 20],
+      [92, 0.022, 1, 0.78, 165],
+      [126, 0.016, -1, 0.85, 290],
+      [386, 0.02, -1, 0.82, 85],
+      [414, 0.016, 1, 0.74, 240],
+    ];
+    for (const [baseY, sp, dir, sc, off] of crows) {
+      const raw = (t * sp + off) % (W + 64);
+      const cx = dir > 0 ? raw - 32 : W + 32 - raw;
+      const cy = baseY + Math.sin(t * 0.0018 + off) * 7;
+      const flap = Math.sin(t * 0.0085 + off) * 4.2;
+      X.save();
+      X.translate(cx, cy);
+      X.scale(sc * dir, sc);
+      X.strokeStyle = `rgba(38, 36, 36, ${0.46 * elAlpha})`;
+      X.lineWidth = 1.65;
+      X.beginPath();
+      X.moveTo(-9, -1 - flap);
+      X.quadraticCurveTo(-4, -5 - flap * 0.4, 0, 0);
+      X.quadraticCurveTo(4, -5 - flap * 0.4, 9, -1 - flap);
+      X.stroke();
+      X.fillStyle = `rgba(38, 36, 36, ${0.42 * elAlpha})`;
+      X.beginPath();
+      X.ellipse(0, 0.5, 2.2, 1.3, 0, 0, 6.2832);
+      X.fill();
+      X.restore();
+    }
+
+    // Childlike hand-drawn yellow sun — ONLY in the top-left corner
+    X.save();
+    X.translate(sunX, sunY);
+    X.rotate(Math.sin(t * 0.0005) * 0.08);
+    const pulse = 1 + Math.sin(t * 0.0018) * 0.035;
+    X.scale(pulse, pulse);
+
+    const rayAngles = [0.05, 0.58, 1.16, 1.72, 2.26, 2.86, 3.38, 3.92, 4.48, 5.06, 5.66];
+    for (let i = 0; i < rayAngles.length; i++) {
+      const a = rayAngles[i];
+      const inner = 19.5 + (i % 2) * 1.2;
+      const outer = i % 2 === 0 ? 31 : 26;
+      const wobble = Math.sin(i * 2.3 + t * 0.0012) * 1.6;
+      X.strokeStyle = `rgba(248, 194, 24, ${0.78 * elAlpha})`;
+      X.lineWidth = 2.6;
+      X.beginPath();
+      X.moveTo(Math.cos(a) * inner, Math.sin(a) * inner);
+      X.quadraticCurveTo(
+        Math.cos(a + 0.08) * ((inner + outer) * 0.5) + wobble * 0.4,
+        Math.sin(a + 0.08) * ((inner + outer) * 0.5) - wobble * 0.4,
+        Math.cos(a) * outer,
+        Math.sin(a) * outer,
+      );
+      X.stroke();
+    }
+
+    X.fillStyle = `rgba(255, 224, 58, ${0.76 * elAlpha})`;
+    X.beginPath();
+    for (let i = 0; i <= 18; i++) {
+      const a = (i / 18) * 6.2832;
+      const r = 16.5 + Math.sin(a * 3 + 0.4) * 0.9 + Math.cos(a * 5) * 0.5;
+      const px = Math.cos(a) * r;
+      const py = Math.sin(a) * r;
+      if (i === 0) X.moveTo(px, py);
+      else X.lineTo(px, py);
+    }
+    X.closePath();
+    X.fill();
+
+    X.strokeStyle = `rgba(218, 146, 16, ${0.78 * elAlpha})`;
+    X.lineWidth = 2;
+    X.stroke();
+
+    X.beginPath();
+    X.ellipse(0.6, -0.5, 15.6, 16.2, 0.3, 0, 6.2832);
+    X.strokeStyle = `rgba(235, 178, 32, ${0.46 * elAlpha})`;
+    X.lineWidth = 1.2;
+    X.stroke();
+
+    X.restore();
+    X.restore();
+  }
+
   private loop = () => {
     if (this.destroyed) return;
     const X = this.ctx;
@@ -2581,7 +2816,12 @@ export class PaperWarEngine {
     X.fillStyle = '#fbfbf6';
     X.fillRect(-10, -10, W + 20, H + 20);
 
+    const bgVis = this.bgOpacity();
+    this.drawDesertBackdrop(t, bgVis);
+
     if (this.S.paper !== 'blank') {
+      X.save();
+      X.globalAlpha = clamp(1 - bgVis * 0.55, 0.2, 1);
       X.strokeStyle = '#bcd3ea';
       X.lineWidth = 1;
       X.beginPath();
@@ -2603,6 +2843,7 @@ export class PaperWarEngine {
         X.lineTo(34, H);
         X.stroke();
       }
+      X.restore();
     }
 
     X.fillStyle = '#8a97a8';

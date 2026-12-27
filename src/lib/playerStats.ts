@@ -11,6 +11,7 @@ import {
 } from 'firebase/firestore';
 import {GameMode} from '../game/types';
 import {db} from './firebase';
+import {isUsingLiaraServer, LIARA_SERVER_URL} from './onlineConfig';
 import {getPlayerToken} from './onlineRooms';
 
 export interface PlayerProfile {
@@ -106,6 +107,22 @@ export async function syncPlayerLeaderboard(profile: PlayerProfile): Promise<voi
   const nickname = profile.nickname.trim().slice(0, 24) || 'فرمانده';
   const bestScore = Math.max(0, Math.floor(profile.bestScore));
 
+  if (isUsingLiaraServer()) {
+    const res = await fetch(`${LIARA_SERVER_URL}/api/leaderboard`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        playerId: profile.playerId,
+        nickname,
+        wins,
+        losses,
+        bestScore,
+      }),
+    });
+    if (!res.ok) throw new Error('خطا در ذخیره امتیاز در سرور داخلی');
+    return;
+  }
+
   await setDoc(doc(db, 'leaderboard', profile.playerId), {
     playerId: profile.playerId,
     nickname,
@@ -176,6 +193,12 @@ export function recordCompletedMatch(input: {
 }
 
 export async function fetchLeaderboard(maxItems = 25): Promise<LeaderboardEntry[]> {
+  if (isUsingLiaraServer()) {
+    const res = await fetch(`${LIARA_SERVER_URL}/api/leaderboard?limit=${encodeURIComponent(String(maxItems))}`);
+    if (!res.ok) throw new Error('خطا در دریافت جدول امتیازها');
+    const json = (await res.json()) as {items?: LeaderboardEntry[]};
+    return Array.isArray(json.items) ? json.items : [];
+  }
   const q = query(
     collection(db, 'leaderboard'),
     orderBy('wins', 'desc'),
