@@ -82,7 +82,7 @@ export const ApkBuilderModal: React.FC<ApkBuilderModalProps> = ({open, onClose})
               <span dir="ltr" className="font-mono font-bold">
                 .github/workflows/build-apk.yml
               </span>{' '}
-              برای تولید خودکار <strong>app-debug.apk</strong> در GitHub Actions (بدون نصب Android Studio).
+              برای تولید خودکار <strong>app-release.apk</strong> و <strong>app-release.aab</strong> امضاشده در GitHub Actions (بدون نصب Android Studio).
             </p>
             <button
               type="button"
