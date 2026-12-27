@@ -66,7 +66,40 @@ if os.path.exists(build_gradle):
         f.write(bg)
 
 src_icon = "public/icons/icon-512.png"
-if os.path.exists(src_icon) and shutil.which("convert"):
+mask_icon = "public/icons/maskable-512.png"
+if not os.path.exists(mask_icon):
+    mask_icon = src_icon
+
+def resize_icon(src, dst, sz, pad_bg=None):
+    if shutil.which("convert"):
+        if pad_bg:
+            inner = int(sz * 0.78)
+            subprocess.check_call([
+                "convert", src, "-resize", f"{inner}x{inner}",
+                "-background", pad_bg, "-gravity", "center", "-extent", f"{sz}x{sz}",
+                dst,
+            ])
+        else:
+            subprocess.check_call(["convert", src, "-resize", f"{sz}x{sz}", dst])
+        return True
+    try:
+        from PIL import Image
+        im = Image.open(src).convert("RGBA")
+        if pad_bg:
+            canvas = Image.new("RGBA", (sz, sz), pad_bg)
+            inner = int(sz * 0.78)
+            im_r = im.resize((inner, inner), Image.LANCZOS)
+            pos = ((sz - inner) // 2, (sz - inner) // 2)
+            canvas.paste(im_r, pos, im_r)
+            canvas.convert("RGB").save(dst, "PNG")
+        else:
+            im.resize((sz, sz), Image.LANCZOS).save(dst, "PNG")
+        return True
+    except Exception as e:
+        print("Icon resize warning:", e)
+        return False
+
+if os.path.exists(src_icon):
     res_dir = "android/app/src/main/res"
     sizes = {
         "mipmap-mdpi": 48,
@@ -86,10 +119,11 @@ if os.path.exists(src_icon) and shutil.which("convert"):
         d = os.path.join(res_dir, folder)
         os.makedirs(d, exist_ok=True)
         for name in ["ic_launcher.png", "ic_launcher_round.png"]:
-            subprocess.check_call(["convert", src_icon, "-resize", f"{sz}x{sz}", os.path.join(d, name)])
+            resize_icon(src_icon, os.path.join(d, name), sz)
         fg = fg_sizes[folder]
-        subprocess.check_call([
-            "convert", src_icon, "-resize", f"{int(fg * 0.72)}x{int(fg * 0.72)}",
-            "-background", "#f7f8ea", "-gravity", "center", "-extent", f"{fg}x{fg}",
-            os.path.join(d, "ic_launcher_foreground.png"),
-        ])
+        resize_icon(mask_icon, os.path.join(d, "ic_launcher_foreground.png"), fg, "#f7f8ea")
+    # Ensure adaptive icon background matches lined notebook paper (#f7f8ea)
+    vals_dir = os.path.join(res_dir, "values")
+    os.makedirs(vals_dir, exist_ok=True)
+    with open(os.path.join(vals_dir, "ic_launcher_background.xml"), "w", encoding="utf-8") as f:
+        f.write('<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#f7f8ea</color>\n</resources>\n')
