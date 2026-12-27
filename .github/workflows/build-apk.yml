@@ -1,53 +1,110 @@
 name: Build Android APK
 
-on: [push, workflow_dispatch]
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
 
 jobs:
   build-apk:
     runs-on: ubuntu-latest
-    env:
-      VITE_TARGET_PLATFORM: android
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
         with:
-          node-version: 22
-      - uses: actions/setup-java@v5
+          node-version: '20'
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v5
         with:
-          distribution: temurin
-          java-version: 21
-      - run: npm install
-      - run: npm run build
-      - run: npx cap add android || true
-      - run: npx cap sync android
-      - name: Enable permissions and targetSdk 34
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Install dependencies
+        run: npm install --legacy-peer-deps
+
+      - name: Build React web bundle (Android target)
+        env:
+          VITE_TARGET_PLATFORM: android
+        run: npm run build
+
+      - name: Add Android platform
+        run: npx cap add android || true
+
+      - name: Sync Capacitor Android
+        run: npx cap sync android
+
+      - name: Configure permissions, targetSdk 35, versionCode, icons and signing
+        env:
+          APP_VERSION_CODE: ${{ github.run_number }}
+          APP_VERSION_NAME: 1.0.${{ github.run_number }}
+        run: python3 .github/scripts/prepare-android.py
+
+      - name: Decode Release Keystore (if configured)
+        id: keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          M="android/app/src/main/AndroidManifest.xml"
-          if [ -f "$M" ]; then
-            grep -q "android.permission.INTERNET" "$M" || sed -i 's|</manifest>|    <uses-permission android:name="android.permission.INTERNET" />\n</manifest>|' "$M"
-            grep -q "android.permission.RECORD_AUDIO" "$M" || sed -i 's|</manifest>|    <uses-permission android:name="android.permission.RECORD_AUDIO" />\n    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />\n</manifest>|' "$M"
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
+            python3 - <<'PY'
+          import base64, os, re
+          raw = os.environ["KEYSTORE_BASE64"].lstrip("\ufeff")
+          clean = re.sub(r"\s+", "", raw)
+          data = base64.b64decode(clean)
+          with open("android/release.keystore", "wb") as f:
+              f.write(data)
+          print(f"Keystore decoded successfully: {len(data)} bytes")
+          PY
+            if [ -s android/release.keystore ]; then
+              echo "signed=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "signed=false" >> "$GITHUB_OUTPUT"
+            fi
+          else
+            echo "Missing one or more secrets:"
+            [ -z "$KEYSTORE_BASE64" ] && echo "  - KEYSTORE_BASE64 is empty"
+            [ -z "$KEYSTORE_PASSWORD" ] && echo "  - KEYSTORE_PASSWORD is empty"
+            [ -z "$KEY_ALIAS" ] && echo "  - KEY_ALIAS is empty"
+            [ -z "$KEY_PASSWORD" ] && echo "  - KEY_PASSWORD is empty"
+            echo "signed=false" >> "$GITHUB_OUTPUT"
           fi
-          V="android/variables.gradle"
-          if [ -f "$V" ]; then
-            sed -i 's/targetSdkVersion = 3[0-3]/targetSdkVersion = 34/g' "$V"
-          fi
-      - name: Apply custom tank launcher icons
-        run: |
-          sudo apt-get update -y && sudo apt-get install -y imagemagick
-          SRC="public/icons/icon-512.png"
-          RES="android/app/src/main/res"
-          BG="#f7f8ea"
-          for entry in "mdpi:48:108:80" "hdpi:72:162:120" "xhdpi:96:216:160" "xxhdpi:144:324:240" "xxxhdpi:192:432:320"; do
-            IFS=":" read -r d sz fg inner <<< "$entry"
-            mkdir -p "$RES/mipmap-$d"
-            convert "$SRC" -resize "${sz}x${sz}" "$RES/mipmap-$d/ic_launcher.png"
-            convert "$SRC" -resize "${sz}x${sz}" "$RES/mipmap-$d/ic_launcher_round.png"
-            convert "$SRC" -resize "${inner}x${inner}" -gravity center -background "$BG" -extent "${fg}x${fg}" "$RES/mipmap-$d/ic_launcher_foreground.png"
-          done
-          mkdir -p "$RES/values"
-          printf '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">%s</color>\n</resources>\n' "$BG" > "$RES/values/ic_launcher_background.xml"
-      - run: cd android && chmod +x gradlew && ./gradlew assembleDebug
-      - uses: actions/upload-artifact@v4
+
+      - name: Build Signed Release APK (Bazaar & Myket) and AAB (Google Play)
+        if: steps.keystore.outputs.signed == 'true'
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ github.workspace }}/android/release.keystore
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: cd android && chmod +x gradlew && ./gradlew assembleRelease bundleRelease
+
+      - name: Upload Signed Release APK (Bazaar & Myket)
+        if: steps.keystore.outputs.signed == 'true'
+        uses: actions/upload-artifact@v4
         with:
-          name: jang-kaghazi-apk
+          name: jang-kaghazi-release-apk
+          path: android/app/build/outputs/apk/release/*.apk
+
+      - name: Upload Signed Release AAB (Google Play)
+        if: steps.keystore.outputs.signed == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: jang-kaghazi-google-play-aab
+          path: android/app/build/outputs/bundle/release/*.aab
+
+      - name: Build Debug APK (fallback when secrets are not set)
+        if: steps.keystore.outputs.signed != 'true'
+        run: cd android && chmod +x gradlew && ./gradlew assembleDebug
+
+      - name: Upload Debug APK
+        if: steps.keystore.outputs.signed != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: jang-kaghazi-debug-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
