@@ -55,7 +55,7 @@ export default function App() {
   const [unreadChat, setUnreadChat] = useState(0);
   const [emojiBursts, setEmojiBursts] = useState<EmojiBurst[]>([]);
   const [postShotBarId, setPostShotBarId] = useState<string | null>(null);
-  const [showExitConfirm, setShowExitConfirm] = useState(false);
+  const [exitConfirm, setExitConfirm] = useState<'match' | 'app' | null>(null);
   const [showOnboarding, setShowOnboarding] = useState<boolean>(() => {
     try {
       return window.localStorage.getItem(ONBOARDING_STORAGE_KEY) !== '1';
@@ -153,8 +153,8 @@ export default function App() {
         dismissOnboarding();
         return;
       }
-      if (showExitConfirm) {
-        setShowExitConfirm(false);
+      if (exitConfirm) {
+        setExitConfirm(null);
         return;
       }
       if (showPrivacyModal) {
@@ -186,10 +186,10 @@ export default function App() {
         return;
       }
       if (snap?.phase === 'play' || snap?.mode === 'online') {
-        setShowExitConfirm(true);
+        setExitConfirm('match');
         return;
       }
-      capApp?.exitApp?.();
+      setExitConfirm('app');
     };
 
     const onCustomBack = () => handleBack();
@@ -214,7 +214,7 @@ export default function App() {
   }, [
     showOnboarding,
     dismissOnboarding,
-    showExitConfirm,
+    exitConfirm,
     showPrivacyModal,
     showStatsModal,
     showSettings,
@@ -700,39 +700,54 @@ export default function App() {
       {!isNativeAndroidApp() && (
         <ApkBuilderModal open={showApkModal} onClose={() => setShowApkModal(false)} />
       )}
-      {showExitConfirm && (
+      {exitConfirm && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-3"
-          onClick={() => setShowExitConfirm(false)}
+          onClick={() => setExitConfirm(null)}
         >
           <div
             className="w-[min(90vw,340px)] rounded-xl border-2 border-[var(--ink)] bg-[var(--card)] p-4 text-center text-[var(--ink)] shadow-xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <h3 className="mb-1.5 text-base font-bold">خروج از بازی فعلی؟</h3>
+            <h3 className="mb-1.5 text-base font-bold">
+              {exitConfirm === 'app' ? 'خروج از برنامه؟' : 'خروج از بازی فعلی؟'}
+            </h3>
             <p className="mb-3 text-xs opacity-80">
-              {online
-                ? 'با خروج از اتاق، بازی آنلاین فعلی تمام می‌شود.'
-                : 'پیشرفت بازی فعلی ذخیره نخواهد شد.'}
+              {exitConfirm === 'app'
+                ? 'آیا مطمئن هستید که می‌خواهید از جنگ کاغذی خارج شوید؟'
+                : online
+                  ? 'با خروج از اتاق، بازی آنلاین فعلی تمام می‌شود.'
+                  : 'پیشرفت بازی فعلی ذخیره نخواهد شد.'}
             </p>
             <div className="flex justify-center gap-2">
               <button
                 type="button"
                 onClick={() => {
-                  setShowExitConfirm(false);
-                  if (online) engine?.leaveOnlineRoom();
-                  else engine?.reset();
+                  const mode = exitConfirm;
+                  setExitConfirm(null);
+                  if (mode === 'app') {
+                    const capApp = (
+                      window as unknown as {
+                        Capacitor?: {Plugins?: {App?: {exitApp?: () => void}}};
+                      }
+                    ).Capacitor?.Plugins?.App;
+                    capApp?.exitApp?.();
+                  } else if (online) {
+                    engine?.leaveOnlineRoom();
+                  } else {
+                    engine?.reset();
+                  }
                 }}
                 className="cursor-pointer rounded-lg border-2 border-[var(--acc)] bg-[var(--acc)] px-3.5 py-1.5 text-xs font-bold text-white"
               >
-                بله، برگرد
+                {exitConfirm === 'app' ? 'بله، خارج شو' : 'بله، برگرد'}
               </button>
               <button
                 type="button"
-                onClick={() => setShowExitConfirm(false)}
+                onClick={() => setExitConfirm(null)}
                 className="cursor-pointer rounded-lg border-2 border-[var(--ink)] bg-[var(--card)] px-3.5 py-1.5 text-xs font-bold text-[var(--ink)]"
               >
-                ادامه بازی
+                {exitConfirm === 'app' ? 'نه، بمان' : 'ادامه بازی'}
               </button>
             </div>
           </div>
