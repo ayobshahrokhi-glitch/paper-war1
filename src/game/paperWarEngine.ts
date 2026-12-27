@@ -27,6 +27,7 @@ import {
   submitOnlinePlacement,
   updateOnlinePowerUp,
 } from '../lib/onlineRooms';
+import {evaluateAchievements} from '../lib/achievements';
 import {recordCompletedMatch} from '../lib/playerStats';
 
 const W = 400;
@@ -170,6 +171,10 @@ export class PaperWarEngine {
   private radarP: {x: number; y: number; t: number} | null = null;
   private myShots = 0;
   private matchRecorded = false;
+  private newAchievements: Array<{id: string; title: string; icon: string}> = [];
+  private lastMatchSummary: {shots: number; accuracy: number; score: number; streak: number} | null = null;
+  private placeHistory: Array<{who: PlacementWho; figs: Figure[]}> = [];
+  private dragStart: {x: number; y: number; prev: Figure[]} | null = null;
   private rng: () => number = Math.random;
   private lastMT = -1;
 
@@ -385,8 +390,113 @@ export class PaperWarEngine {
     s.start();
   }
 
+  private bandNoise(
+    d: number,
+    fStart: number,
+    fEnd: number,
+    q: number,
+    v = 0.25,
+    delay = 0,
+    attack = 0.008,
+  ) {
+    const vol = v * this.S.vol;
+    if (this.mute || !this.AC || vol < 0.003) return;
+    const t0 = this.AC.currentTime + delay;
+    const n = Math.max(1, Math.floor(this.AC.sampleRate * d));
+    const b = this.AC.createBuffer(1, n, this.AC.sampleRate);
+    const a = b.getChannelData(0);
+    for (let i = 0; i < n; i++) {
+      a[i] = Math.random() * 2 - 1;
+    }
+    const s = this.AC.createBufferSource();
+    s.buffer = b;
+    const f = this.AC.createBiquadFilter();
+    f.type = 'bandpass';
+    f.Q.value = q;
+    f.frequency.setValueAtTime(Math.max(40, fStart), t0);
+    if (fEnd !== fStart) {
+      f.frequency.exponentialRampToValueAtTime(Math.max(40, fEnd), t0 + d);
+    }
+    const g = this.AC.createGain();
+    g.gain.setValueAtTime(0.0008, t0);
+    g.gain.linearRampToValueAtTime(vol, t0 + Math.min(attack, d * 0.4));
+    g.gain.exponentialRampToValueAtTime(0.0008, t0 + d);
+    s.connect(f);
+    f.connect(g);
+    g.connect(this.AC.destination);
+    s.start(t0);
+    s.stop(t0 + d + 0.02);
+  }
+
+  private paperFlick(v = 0.22, pitchMul = 1) {
+    // Crisp tactile finger-flick / pencil tap on taut notebook paper
+    this.bandNoise(0.075, 1900 * pitchMul, 920 * pitchMul, 1.8, v, 0, 0.004);
+    this.tone(240 * pitchMul, 0.055, 'triangle', v * 0.42, 95 * pitchMul);
+  }
+
+  private paperWhoosh(d = 0.55, v = 0.16, pitchMul = 1) {
+    // Airy sheet-of-paper glide during missile launch
+    this.bandNoise(d, 460 * pitchMul, 1950 * pitchMul, 1.35, v, 0.01, Math.min(0.11, d * 0.28));
+    this.bandNoise(d * 0.65, 2200 * pitchMul, 740 * pitchMul, 0.9, v * 0.45, d * 0.3, 0.05);
+  }
+
+  private paperTear(d = 0.34, v = 0.3, heavy = false) {
+    // Authentic notebook paper rip with irregular jagged fiber crackles
+    const vol = v * this.S.vol;
+    if (this.mute || !this.AC || vol < 0.003) return;
+    const t0 = this.AC.currentTime;
+    const n = Math.max(1, Math.floor(this.AC.sampleRate * d));
+    const b = this.AC.createBuffer(1, n, this.AC.sampleRate);
+    const a = b.getChannelData(0);
+    let burstEnv = 1;
+    for (let i = 0; i < n; i++) {
+      if (i % 190 === 0) burstEnv = 0.32 + Math.random() * 0.95;
+      const p = i / n;
+      const env = Math.sin(Math.min(1, p * 6) * (Math.PI / 2)) * Math.pow(1 - p, 0.72);
+      a[i] = (Math.random() * 2 - 1) * burstEnv * env;
+    }
+    const s = this.AC.createBufferSource();
+    s.buffer = b;
+    const hp = this.AC.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.setValueAtTime(heavy ? 1100 : 1550, t0);
+    const bp = this.AC.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.Q.value = heavy ? 1.1 : 1.7;
+    bp.frequency.setValueAtTime(heavy ? 2400 : 3200, t0);
+    bp.frequency.exponentialRampToValueAtTime(heavy ? 1350 : 1950, t0 + d);
+    const g = this.AC.createGain();
+    g.gain.setValueAtTime(vol, t0);
+    g.gain.exponentialRampToValueAtTime(0.001, t0 + d);
+    s.connect(hp);
+    hp.connect(bp);
+    bp.connect(g);
+    g.connect(this.AC.destination);
+    s.start(t0);
+    s.stop(t0 + d + 0.02);
+  }
+
+  private paperCrinkle(v = 0.2, bursts = 3) {
+    // Quick crumpling paper puffs for misses and secondary debris
+    for (let i = 0; i < bursts; i++) {
+      const f = 1400 + Math.random() * 2200;
+      this.bandNoise(0.07 + Math.random() * 0.05, f, f * 0.65, 2.2, v * (0.65 + Math.random() * 0.4), i * 0.045, 0.006);
+    }
+  }
+
+  private explosionBoom(power = 1, v = 0.48) {
+    // Deep punchy explosion: sub-bass thump + swept rumble + crisp debris crack
+    const d = 0.55 + power * 0.45;
+    this.tone(118 + power * 18, 0.34 + power * 0.2, 'sine', v * 0.82, 24);
+    this.tone(72, 0.48 + power * 0.25, 'triangle', v * 0.42, 22);
+    this.bandNoise(d, 380 + power * 160, 82, 0.65, v * 0.9, 0, 0.008);
+    this.bandNoise(0.24 + power * 0.14, 2400, 680, 1.0, v * 0.45, 0.012, 0.005);
+    this.noise(d * 0.9, 520 + power * 260, v * 0.72);
+  }
+
   private sfxPut() {
-    this.tone(500, 0.06, 'square', 0.08);
+    this.paperFlick(0.22, 1.15);
+    this.tone(420, 0.045, 'triangle', 0.07, 290);
   }
 
   private sfxWin() {
@@ -565,6 +675,10 @@ export class PaperWarEngine {
     this.radarP = null;
     this.myShots = 0;
     this.matchRecorded = false;
+    this.newAchievements = [];
+    this.lastMatchSummary = null;
+    this.placeHistory = [];
+    this.dragStart = null;
 
     if (this.mode === 'ai') {
       if (this.isD()) this.rng = createSeededRng();
@@ -699,6 +813,7 @@ export class PaperWarEngine {
       left: this.left,
       nf: this.NF(),
       curLen: L.length,
+      canUndo: this.placeHistory.some((h) => h.who === this.who) || L.length > 0,
       counts,
       statusText,
       canPeek: canAct && this.stage === 2 && !this.pk[this.turn],
@@ -711,6 +826,8 @@ export class PaperWarEngine {
       overExtra: this.overExtra,
       overButtonLabel,
       showOver: this.showOver,
+      newAchievements: this.newAchievements,
+      lastMatchSummary: this.lastMatchSummary,
       settings: {...this.S},
       progress: {u: this.prog.u, s: [...this.prog.s]},
       onlineRoomId: this.onlineRoomId,
@@ -981,7 +1098,17 @@ export class PaperWarEngine {
     this.emitSnapshot();
   }
 
+  private cloneFigs(list: Figure[]): Figure[] {
+    return list.map((f) => ({t: f.t, x: f.x, y: f.y, dead: f.dead, c: f.c, sh: f.sh}));
+  }
+
+  private pushPlaceHistory() {
+    this.placeHistory.push({who: this.who, figs: this.cloneFigs(this.cur())});
+    if (this.placeHistory.length > 30) this.placeHistory.shift();
+  }
+
   public randomizePlacement() {
+    this.pushPlaceHistory();
     if (this.who === 'p1') this.scatter(this.mine, M, H);
     else this.scatter(this.enemy, 0, M);
     this.sfxPut();
@@ -989,12 +1116,28 @@ export class PaperWarEngine {
   }
 
   public undoPlacement() {
-    this.cur().pop();
-    this.emitSnapshot();
+    for (let i = this.placeHistory.length - 1; i >= 0; i--) {
+      if (this.placeHistory[i].who === this.who) {
+        const entry = this.placeHistory.splice(i, 1)[0];
+        if (this.who === 'p1') this.mine = this.cloneFigs(entry.figs);
+        else this.enemy = this.cloneFigs(entry.figs);
+        this.sfxPut();
+        this.emitSnapshot();
+        return;
+      }
+    }
+    if (this.cur().length > 0) {
+      this.cur().pop();
+      this.sfxPut();
+      this.emitSnapshot();
+    }
   }
 
   public clearPlacement() {
+    if (this.cur().length === 0) return;
+    this.pushPlaceHistory();
     this.cur().length = 0;
+    this.sfxPut();
     this.emitSnapshot();
   }
 
@@ -1289,6 +1432,7 @@ export class PaperWarEngine {
       );
       if (f) {
         this.drag = f;
+        this.dragStart = {x: f.x, y: f.y, prev: this.cloneFigs(L)};
         f.ox = f.x - p.x;
         f.oy = f.y - p.y;
         try {
@@ -1307,6 +1451,7 @@ export class PaperWarEngine {
         p.x < W - 45 &&
         this.free(L, p.x, p.y)
       ) {
+        this.pushPlaceHistory();
         L.push({t: this.sel, x: p.x, y: p.y, dead: 0, c: 0});
         this.sfxPut();
         this.emitSnapshot();
@@ -1373,8 +1518,17 @@ export class PaperWarEngine {
 
   private handlePointerUp = () => {
     if (this.drag) {
+      if (this.dragStart) {
+        const moved = Math.hypot(this.drag.x - this.dragStart.x, this.drag.y - this.dragStart.y) > 4;
+        if (moved) {
+          this.placeHistory.push({who: this.who, figs: this.dragStart.prev});
+          if (this.placeHistory.length > 30) this.placeHistory.shift();
+        }
+      }
       this.drag = null;
+      this.dragStart = null;
       this.sfxPut();
+      this.emitSnapshot();
     }
   };
 
@@ -1415,23 +1569,30 @@ export class PaperWarEngine {
 
   private playLaunch(name: MissileType['n']) {
     if (name === 'rocket') {
-      this.tone(180, 1.4, 'sawtooth', 0.06, 700);
-      this.noise(1.5, 2200, 0.12);
+      this.paperFlick(0.24, 0.95);
+      this.paperWhoosh(0.85, 0.2, 1.0);
+      this.tone(180, 1.1, 'sawtooth', 0.055, 680);
+      this.noise(1.1, 2000, 0.1);
     } else if (name === 'dart') {
-      this.tone(900, 1.1, 'sine', 0.07, 2400);
-      this.noise(0.8, 7000, 0.06);
+      this.paperFlick(0.28, 1.45);
+      this.paperWhoosh(0.5, 0.22, 1.45);
+      this.tone(860, 0.85, 'sine', 0.06, 2250);
     } else if (name === 'shell') {
-      this.tone(130, 0.25, 'sine', 0.5, 50);
-      this.noise(0.3, 900, 0.35);
-      this.tone(300, 1.2, 'triangle', 0.05, 120);
+      this.paperFlick(0.3, 0.7);
+      this.tone(145, 0.24, 'sine', 0.46, 48);
+      this.paperWhoosh(0.7, 0.24, 0.72);
+      this.noise(0.34, 880, 0.34);
     } else if (name === 'comet') {
+      this.paperFlick(0.24, 1.25);
+      this.paperWhoosh(0.75, 0.2, 1.22);
       [0, 1, 2, 3, 4].forEach((i) =>
-        this.trackTimeout(() => this.tone(500 + i * 160, 0.18, 'triangle', 0.08), i * 70),
+        this.trackTimeout(() => this.tone(520 + i * 155, 0.15, 'triangle', 0.07), i * 65),
       );
-      this.noise(1, 3000, 0.07);
     } else {
-      this.tone(70, 1.6, 'sawtooth', 0.14, 260);
-      this.noise(1.8, 500, 0.3);
+      this.paperFlick(0.32, 0.62);
+      this.paperWhoosh(1.05, 0.28, 0.68);
+      this.tone(72, 1.25, 'sawtooth', 0.12, 240);
+      this.noise(1.2, 520, 0.28);
     }
   }
 
@@ -1475,47 +1636,76 @@ export class PaperWarEngine {
   private playExplosion(kind: MissileType['ex'], x: number, y: number, hit: boolean) {
     if (kind === 'fire') {
       if (hit) {
-        this.noise(0.8, 900, 0.7);
-        this.tone(120, 0.5, 'sawtooth', 0.3, 30);
+        this.explosionBoom(1.0, 0.56);
+        this.paperTear(0.36, 0.42, true);
+        this.trackTimeout(() => this.paperCrinkle(0.22, 3), 120);
       } else {
-        this.noise(0.25, 1500, 0.25);
-        this.tone(220, 0.15, 'triangle', 0.12, 120);
+        this.paperCrinkle(0.22, 3);
+        this.tone(175, 0.16, 'triangle', 0.14, 72);
+        this.noise(0.22, 1100, 0.22);
       }
       this.burst(x, y, hit ? 44 : 12, ['#e67e22', '#c0392b', '#f1c40f', '#333'], 170);
       this.addRing(x, y, '243,156,18', 70, 600, 4);
       if (hit && this.S.fx) this.shk = 9;
     } else if (kind === 'zap') {
-      this.tone(1800, 0.3, 'sawtooth', hit ? 0.18 : 0.1, 90);
-      [0, 70, 150].forEach((d) =>
-        this.trackTimeout(() => this.tone(700 + rnd() * 1200, 0.07, 'square', hit ? 0.12 : 0.06), d),
+      this.tone(1750, 0.26, 'sawtooth', hit ? 0.16 : 0.09, 95);
+      [0, 65, 140].forEach((d) =>
+        this.trackTimeout(() => this.tone(720 + rnd() * 1200, 0.065, 'square', hit ? 0.11 : 0.055), d),
       );
-      this.noise(0.35, 9000, hit ? 0.3 : 0.12);
+      if (hit) {
+        this.explosionBoom(0.7, 0.42);
+        this.paperTear(0.28, 0.4, false);
+      } else {
+        this.paperCrinkle(0.18, 2);
+      }
+      this.noise(0.28, 7200, hit ? 0.26 : 0.1);
       this.burst(x, y, hit ? 36 : 10, ['#7fdcff', '#fff', '#b58cff'], 210);
       this.addBolt(x, y);
       this.addRing(x, y, '120,220,255', 60, 450, 3);
       if (hit && this.S.fx) this.shk = 6;
     } else if (kind === 'smoke') {
-      this.noise(hit ? 1.2 : 0.4, 500, hit ? 0.8 : 0.25);
-      this.tone(70, hit ? 0.8 : 0.3, 'sine', hit ? 0.5 : 0.2, 30);
+      if (hit) {
+        this.explosionBoom(1.15, 0.6);
+        this.paperTear(0.42, 0.36, true);
+        this.trackTimeout(() => this.paperCrinkle(0.24, 4), 160);
+      } else {
+        this.paperCrinkle(0.24, 3);
+        this.noise(0.35, 520, 0.26);
+        this.tone(95, 0.24, 'sine', 0.22, 34);
+      }
       this.smokeB(x, y, hit ? 14 : 5, '#777', 6, 28);
       this.burst(x, y, hit ? 20 : 6, ['#5a4a3a', '#444', '#8a7a6a'], 110);
       this.addRing(x, y, '150,150,150', 55, 700, 5);
       if (hit && this.S.fx) this.shk = 7;
     } else if (kind === 'firework') {
-      this.tone(200, 0.3, 'sine', hit ? 0.3 : 0.12, 60);
+      if (hit) {
+        this.explosionBoom(0.85, 0.48);
+        this.paperTear(0.3, 0.38, false);
+      } else {
+        this.paperCrinkle(0.2, 2);
+      }
+      this.tone(210, 0.26, 'sine', hit ? 0.26 : 0.11, 58);
       for (let i = 0; i < (hit ? 7 : 3); i++) {
         this.trackTimeout(() => {
-          this.tone(350 + rnd() * 700, 0.09, 'triangle', 0.16);
-          this.noise(0.08, 7000, 0.2);
-        }, 100 + i * 70);
+          this.tone(360 + rnd() * 700, 0.085, 'triangle', 0.14);
+          this.bandNoise(0.075, 2200 + rnd() * 2400, 1200, 1.8, 0.2, 0, 0.004);
+        }, 90 + i * 68);
       }
       const c = Array.from({length: 6}, () => `hsl(${(rnd() * 360) | 0},100%,60%)`);
       this.burst(x, y, hit ? 50 : 16, c, 210);
       this.trackTimeout(() => this.burst(x, y, hit ? 24 : 6, c, 120), 130);
     } else {
-      this.tone(55, hit ? 1.1 : 0.4, 'sine', hit ? 0.7 : 0.25, 22);
-      this.noise(hit ? 1.1 : 0.35, 400, hit ? 0.9 : 0.3);
-      if (hit) this.trackTimeout(() => this.noise(0.6, 800, 0.5), 260);
+      if (hit) {
+        this.explosionBoom(1.45, 0.68);
+        this.paperTear(0.46, 0.46, true);
+        this.trackTimeout(() => {
+          this.explosionBoom(0.65, 0.34);
+          this.paperCrinkle(0.28, 4);
+        }, 230);
+      } else {
+        this.explosionBoom(0.35, 0.26);
+        this.paperCrinkle(0.24, 3);
+      }
       this.burst(x, y, hit ? 30 : 8, ['#f39c12', '#fff', '#e74c3c'], 150);
       this.addRing(x, y, '255,255,255', 110, 700, 6);
       this.trackTimeout(() => this.addRing(x, y, '243,156,18', 150, 900, 4), 150);
@@ -1777,17 +1967,6 @@ export class PaperWarEngine {
     let ex = '';
     const lost = this.mine.filter((f) => f.dead).length;
     const enemyLost = this.enemy.filter((f) => f.dead).length;
-    if (!this.matchRecorded) {
-      this.matchRecorded = true;
-      recordCompletedMatch({
-        mode: this.mode,
-        stage: this.stage,
-        won: w,
-        shots: this.myShots,
-        lost,
-        enemyLost,
-      });
-    }
     if (typeof this.camp === 'number' && w) {
       const st = lost === 0 ? 3 : lost <= Math.floor(this.NF() / 2) ? 2 : 1;
       this.prog.s[this.camp] = Math.max(this.prog.s[this.camp] || 0, st);
@@ -1797,6 +1976,36 @@ export class PaperWarEngine {
     }
     if (this.isD() && w) {
       ex = '\n' + this.dailyWin(Math.max(0, 1000 - this.myShots * 40 - lost * 80));
+    }
+    if (!this.matchRecorded) {
+      this.matchRecorded = true;
+      const {profile, record} = recordCompletedMatch({
+        mode: this.mode,
+        stage: this.stage,
+        won: w,
+        shots: this.myShots,
+        lost,
+        enemyLost,
+      });
+      this.lastMatchSummary = {
+        shots: record.shots,
+        accuracy: record.accuracy,
+        score: record.score,
+        streak: profile.currentStreak,
+      };
+      const unlocked = evaluateAchievements({
+        profile,
+        won: w,
+        mode: this.mode,
+        stage: this.stage,
+        shots: this.myShots,
+        lost,
+        enemyLost,
+        campaign: this.prog,
+        daily: this.dly,
+        totalCampaignLevels: CAMPAIGN_LEVELS.length,
+      });
+      this.newAchievements = unlocked.map((a) => ({id: a.id, title: a.title, icon: a.icon}));
     }
     this.overExtra = ex;
     this.emitSnapshot();
@@ -2619,8 +2828,69 @@ export class PaperWarEngine {
     X.arc(sunX, sunY, 96, 0, 6.2832);
     X.fill();
 
-    // Gentle wind breeze streaks drifting left-to-right across the desert
-    X.strokeStyle = `rgba(255, 248, 228, ${0.34 * elAlpha})`;
+    // Subtle warm sunlit dune ridge highlight curves for extra depth over the real photo
+    X.save();
+    X.strokeStyle = `rgba(255, 240, 200, ${0.28 * elAlpha})`;
+    X.lineWidth = 1.6;
+    const ridges: Array<[number, number, number, number, number, number]> = [
+      [18, 178, 152, 154, 290, 184],
+      [92, 344, 240, 316, 386, 352],
+      [8, 492, 180, 466, 362, 504],
+    ];
+    for (const [x0, y0, cx, cy, x1, y1] of ridges) {
+      X.beginPath();
+      X.moveTo(x0, y0);
+      X.quadraticCurveTo(cx, cy, x1, y1);
+      X.stroke();
+    }
+    X.restore();
+
+    // Faint meandering desert footprints / convoy tracks across the sand
+    X.save();
+    X.strokeStyle = `rgba(118, 84, 46, ${0.15 * elAlpha})`;
+    X.fillStyle = `rgba(118, 84, 46, ${0.16 * elAlpha})`;
+    X.lineWidth = 1.1;
+    X.setLineDash([4, 6]);
+    X.beginPath();
+    X.moveTo(18, 608);
+    X.bezierCurveTo(110, 560, 150, 452, 232, 412);
+    X.stroke();
+    X.beginPath();
+    X.moveTo(26, 616);
+    X.bezierCurveTo(118, 568, 158, 460, 240, 420);
+    X.stroke();
+    X.setLineDash([]);
+    // Tiny soldier boot prints meandering upper-right
+    for (let i = 0; i < 8; i++) {
+      const fx = 342 - i * 11;
+      const fy = 148 + i * 9 + (i % 2 === 0 ? -2.5 : 2.5);
+      X.beginPath();
+      X.ellipse(fx, fy, 2.1, 1.15, -0.65, 0, 6.2832);
+      X.fill();
+    }
+    X.restore();
+
+    // Tiny desert pebbles & stones grounding the landscape
+    X.save();
+    const pebbles: Array<[number, number, number, number]> = [
+      [82, 230, 3.2, 1.8], [89, 232, 2.0, 1.2], [295, 292, 3.6, 2.0], [278, 290, 2.1, 1.3],
+      [124, 374, 2.8, 1.6], [338, 398, 3.1, 1.7], [78, 518, 3.4, 1.9], [234, 548, 2.5, 1.5],
+      [182, 428, 2.2, 1.3], [312, 212, 2.4, 1.4],
+    ];
+    for (const [px, py, rx, ry] of pebbles) {
+      X.fillStyle = `rgba(92, 64, 32, ${0.18 * elAlpha})`;
+      X.beginPath();
+      X.ellipse(px + 1, py + 1.2, rx, ry, 0.2, 0, 6.2832);
+      X.fill();
+      X.fillStyle = `rgba(154, 118, 76, ${0.38 * elAlpha})`;
+      X.beginPath();
+      X.ellipse(px, py, rx, ry, 0.2, 0, 6.2832);
+      X.fill();
+    }
+    X.restore();
+
+    // Gentle wind breeze streaks + heat shimmer ripples drifting left-to-right across the desert
+    X.strokeStyle = `rgba(255, 248, 228, ${0.36 * elAlpha})`;
     X.lineWidth = 1.1;
     const gusts: Array<[number, number, number, number]> = [
       [118, 0.024, 52, 0],
@@ -2635,6 +2905,31 @@ export class PaperWarEngine {
       X.moveTo(gx, gy + wave);
       X.quadraticCurveTo(gx + len * 0.45, gy - 5 + wave, gx + len, gy + 2 + wave);
       X.stroke();
+    }
+
+    // Subtle sunlit heat shimmer along upper horizon
+    X.strokeStyle = `rgba(255, 244, 210, ${0.2 * elAlpha})`;
+    X.lineWidth = 1;
+    for (let i = 0; i < 3; i++) {
+      const sy = 104 + i * 24;
+      const sx = 128 + i * 48 + Math.sin(t * 0.0016 + i * 1.9) * 14;
+      const wv = Math.sin(t * 0.004 + i) * 2;
+      X.beginPath();
+      X.moveTo(sx, sy);
+      X.quadraticCurveTo(sx + 26, sy - 2 + wv, sx + 54, sy);
+      X.stroke();
+    }
+
+    // Drifting golden sand/dust motes carried by the desert wind
+    for (let i = 0; i < 16; i++) {
+      const sp = 0.018 + (i % 5) * 0.006;
+      const dx = ((t * sp + i * 71) % (W + 30)) - 15;
+      const dy = ((i * 43 + 90) % (H - 80)) + 40 + Math.sin(t * 0.0022 + i * 1.4) * 9;
+      const dr = 0.8 + (i % 3) * 0.45;
+      X.fillStyle = `rgba(214, 174, 108, ${(0.22 + (i % 3) * 0.08) * elAlpha})`;
+      X.beginPath();
+      X.arc(dx, dy, dr, 0, 6.2832);
+      X.fill();
     }
 
     // Rooted desert thorn bushes perched organically on the real dunes, swaying with the wind
@@ -2884,11 +3179,34 @@ export class PaperWarEngine {
 
     all.forEach(([f, sd]) => {
       if (!f.dead && !this.vis(sd, t)) return;
+      const isDragging = this.phase === 'place' && this.drag === f;
+      if (isDragging) {
+        X.save();
+        // Ground contact shadow beneath lifted figure
+        X.fillStyle = 'rgba(29,42,68,0.22)';
+        X.beginPath();
+        X.ellipse(f.x, f.y + 8 * this.iconScale(), 28 * this.iconScale(), 10 * this.iconScale(), 0, 0, 6.2832);
+        X.fill();
+        // Dashed placement focus ring
+        X.strokeStyle = '#1f4fa8';
+        X.lineWidth = 2;
+        X.setLineDash([5, 4]);
+        X.beginPath();
+        X.arc(f.x, f.y, 34 * this.iconScale() + Math.sin(t * 0.01) * 1.5, 0, 6.2832);
+        X.stroke();
+        X.setLineDash([]);
+        X.translate(f.x, f.y - 6);
+        X.scale(1.08, 1.08);
+        X.translate(-f.x, -f.y);
+      }
       if (this.gfx) {
         this.fig3(f, sd, t);
         if (this.S.fx && Math.random() < 0.5) this.emit(f);
       } else {
         this.fig(f.t, f.x, f.y, sd === 'me' ? '#1f4fa8' : '#b0263a');
+      }
+      if (isDragging) {
+        X.restore();
       }
     });
 

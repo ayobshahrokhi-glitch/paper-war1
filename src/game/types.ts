@@ -87,6 +87,7 @@ export interface GameSnapshot {
   left: number;
   nf: number;
   curLen: number;
+  canUndo: boolean;
   counts: Record<FigType, number>;
   statusText: string;
   canPeek: boolean;
@@ -99,6 +100,8 @@ export interface GameSnapshot {
   overExtra: string;
   overButtonLabel: string;
   showOver: boolean;
+  newAchievements: Array<{id: string; title: string; icon: string}>;
+  lastMatchSummary: {shots: number; accuracy: number; score: number; streak: number} | null;
   settings: GameSettings;
   progress: CampaignProgress;
   onlineRoomId: string | null;
@@ -217,20 +220,7 @@ export const SETTINGS_SCHEMA: SettingSchemaItem[] = [
     resetOnChange: true,
   },
   {key: 'n', label: 'تعداد شکل هر بازیکن', type: 'num', range: [1, 8, 1], resetOnChange: true},
-  {key: 'max', label: 'حداکثر استفاده از هر نوع شکل', type: 'num', range: [1, 8, 1], resetOnChange: true},
-  {key: 'noOv', label: 'جلوگیری از هم‌پوشانی شکل‌ها', type: 'chk'},
-  {key: 'shots', label: 'تعداد تیر در هر نوبت', type: 'num', range: [1, 5, 1]},
-  {key: 'speed', label: 'زمان پرواز موشک (میلی‌ثانیه)', type: 'num', range: [600, 4000, 100]},
-  {key: 'spread', label: 'خطای تصادفی موشک (پیکسل)', type: 'num', range: [0, 80, 2]},
-  {key: 'hit', label: 'اندازهٔ ناحیهٔ برخورد (ضریب)', type: 'num', range: [0.5, 2, 0.1]},
-  {
-    key: 'peek',
-    label: 'مدت پیش‌نمایش صفحهٔ حریف (ثانیه، مرحلهٔ ۲)',
-    type: 'num',
-    range: [0.5, 10, 0.5],
-  },
-  {key: 'auto', label: 'پیش‌نمایش خودکار در شروع بازی', type: 'chk'},
-  {key: 'reveal', label: 'نمایش نتیجهٔ شلیک (ثانیه، مرحلهٔ ۲)', type: 'num', range: [0.5, 10, 0.5]},
+  {key: 'iq', label: 'ضریب هوش کامپیوتر', type: 'iq'},
   {
     key: 'paper',
     label: 'نوع کاغذ',
@@ -256,5 +246,4 @@ export const SETTINGS_SCHEMA: SettingSchemaItem[] = [
   {key: 'vol', label: 'بلندی صدا', type: 'num', range: [0, 1, 0.1]},
   {key: 'music', label: 'موسیقی و صدای محیط', type: 'num', range: [0, 1, 0.1]},
   {key: 'pu', label: 'قدرت‌های ویژه (موشک دوتایی، سپر، رادار)', type: 'chk'},
-  {key: 'iq', label: 'ضریب هوش کامپیوتر', type: 'iq'},
 ];

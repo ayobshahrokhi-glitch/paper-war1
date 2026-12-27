@@ -1,5 +1,10 @@
 import React, {useEffect, useState} from 'react';
-import {History, RefreshCw, Trophy, X} from 'lucide-react';
+import {Award, History, RefreshCw, Trophy, X} from 'lucide-react';
+import {
+  ACHIEVEMENTS,
+  getAchievementState,
+  getPlayerRankTitle,
+} from '../lib/achievements';
 import {
   fetchLeaderboard,
   getMatchHistory,
@@ -35,8 +40,9 @@ function formatDate(iso: string): string {
 }
 
 export function StatsModal({open, onClose}: StatsModalProps) {
-  const [tab, setTab] = useState<'board' | 'history'>('board');
+  const [tab, setTab] = useState<'board' | 'medals' | 'history'>('board');
   const [profile, setProfile] = useState<PlayerProfile>(() => getPlayerProfile());
+  const [unlockedMap, setUnlockedMap] = useState<Record<string, string>>({});
   const [nicknameDraft, setNicknameDraft] = useState('');
   const [history, setHistory] = useState<MatchRecord[]>([]);
   const [board, setBoard] = useState<LeaderboardEntry[]>([]);
@@ -64,6 +70,7 @@ export function StatsModal({open, onClose}: StatsModalProps) {
     setProfile(prof);
     setNicknameDraft(prof.nickname);
     setHistory(getMatchHistory());
+    setUnlockedMap(getAchievementState().unlocked);
     setNotice('');
     setError('');
     void loadLeaderboard();
@@ -73,6 +80,14 @@ export function StatsModal({open, onClose}: StatsModalProps) {
 
   const totalMatches = profile.wins + profile.losses;
   const winRate = totalMatches > 0 ? Math.round((profile.wins / totalMatches) * 100) : 0;
+  const overallAccuracy =
+    profile.totalShots > 0
+      ? Math.min(100, Math.round((profile.totalEnemyLost / profile.totalShots) * 100))
+      : 0;
+  const unlockedCount = Object.keys(unlockedMap).filter((id) =>
+    ACHIEVEMENTS.some((a) => a.id === id),
+  ).length;
+  const rankTitle = getPlayerRankTitle(profile.wins, unlockedCount);
 
   const handleSaveName = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -97,14 +112,19 @@ export function StatsModal({open, onClose}: StatsModalProps) {
       onClick={onClose}
     >
       <div
-        className="flex max-h-[86vh] w-[min(94vw,460px)] flex-col overflow-hidden rounded-xl border-2 border-[var(--ink)] bg-[var(--card)] text-[var(--ink)] shadow-xl"
+        className="flex max-h-[88vh] w-[min(95vw,490px)] flex-col overflow-hidden rounded-xl border-2 border-[var(--ink)] bg-[var(--card)] text-[var(--ink)] shadow-xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between border-b border-[var(--line)] px-3.5 py-2.5">
-          <h3 className="flex items-center gap-1.5 text-base font-bold">
-            <Trophy className="h-4 w-4 text-[var(--acc)]" />
-            آمار و رتبه‌بندی
-          </h3>
+          <div className="flex items-center gap-2">
+            <h3 className="flex items-center gap-1.5 text-base font-bold">
+              <Trophy className="h-4 w-4 text-[var(--acc)]" />
+              آمار، مدال‌ها و رتبه‌بندی
+            </h3>
+            <span className="rounded-md border border-[var(--ink)] bg-[var(--bg)] px-2 py-0.5 text-[11px] font-bold">
+              رتبه: {rankTitle}
+            </span>
+          </div>
           <button
             type="button"
             onClick={onClose}
@@ -116,18 +136,30 @@ export function StatsModal({open, onClose}: StatsModalProps) {
         </div>
 
         {/* Summary strip */}
-        <div className="grid grid-cols-3 gap-2 border-b border-[var(--line)] bg-[var(--bg)]/60 p-2.5 text-center text-xs">
+        <div className="grid grid-cols-3 gap-1.5 border-b border-[var(--line)] bg-[var(--bg)]/60 p-2.5 text-center text-[11px] sm:grid-cols-6">
           <div className="rounded-lg border border-[var(--line)] bg-[var(--card)] py-1.5">
-            <div className="text-base font-bold text-[#1f4fa8]">{profile.wins}</div>
+            <div className="text-sm font-bold text-[#1f4fa8]">{profile.wins}</div>
             <div className="opacity-70">برد</div>
           </div>
           <div className="rounded-lg border border-[var(--line)] bg-[var(--card)] py-1.5">
-            <div className="text-base font-bold text-[#b0263a]">{profile.losses}</div>
+            <div className="text-sm font-bold text-[#b0263a]">{profile.losses}</div>
             <div className="opacity-70">باخت</div>
           </div>
           <div className="rounded-lg border border-[var(--line)] bg-[var(--card)] py-1.5">
-            <div className="text-base font-bold">{winRate}%</div>
+            <div className="text-sm font-bold">{winRate}%</div>
             <div className="opacity-70">نرخ برد</div>
+          </div>
+          <div className="rounded-lg border border-[var(--line)] bg-[var(--card)] py-1.5">
+            <div className="text-sm font-bold">{overallAccuracy}%</div>
+            <div className="opacity-70">دقت شلیک</div>
+          </div>
+          <div className="rounded-lg border border-[var(--line)] bg-[var(--card)] py-1.5">
+            <div className="text-sm font-bold text-amber-600">{profile.bestStreak}</div>
+            <div className="opacity-70">بهترین پیاپی</div>
+          </div>
+          <div className="rounded-lg border border-[var(--line)] bg-[var(--card)] py-1.5">
+            <div className="text-sm font-bold">{profile.bestScore}</div>
+            <div className="opacity-70">رکورد امتیاز</div>
           </div>
         </div>
 
@@ -154,29 +186,41 @@ export function StatsModal({open, onClose}: StatsModalProps) {
         </form>
 
         {/* Tabs */}
-        <div className="grid grid-cols-2 gap-1.5 border-b border-[var(--line)] p-2">
+        <div className="grid grid-cols-3 gap-1.5 border-b border-[var(--line)] p-2">
           <button
             type="button"
             onClick={() => setTab('board')}
-            className={`inline-flex cursor-pointer items-center justify-center gap-1 rounded-lg border-2 py-1.5 text-xs font-bold ${
+            className={`inline-flex cursor-pointer items-center justify-center gap-1 rounded-lg border-2 py-1.5 text-[11px] font-bold sm:text-xs ${
               tab === 'board'
                 ? 'border-[var(--ink)] bg-[var(--ink)] text-[var(--bg)]'
                 : 'border-[var(--line)] bg-[var(--bg)] text-[var(--ink)]'
             }`}
           >
-            <Trophy className="h-3.5 w-3.5" />
-            رتبه‌بندی آنلاین
+            <Trophy className="h-3.5 w-3.5 shrink-0" />
+            رتبه‌بندی
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('medals')}
+            className={`inline-flex cursor-pointer items-center justify-center gap-1 rounded-lg border-2 py-1.5 text-[11px] font-bold sm:text-xs ${
+              tab === 'medals'
+                ? 'border-[var(--ink)] bg-[var(--ink)] text-[var(--bg)]'
+                : 'border-[var(--line)] bg-[var(--bg)] text-[var(--ink)]'
+            }`}
+          >
+            <Award className="h-3.5 w-3.5 shrink-0" />
+            مدال‌ها ({unlockedCount}/{ACHIEVEMENTS.length})
           </button>
           <button
             type="button"
             onClick={() => setTab('history')}
-            className={`inline-flex cursor-pointer items-center justify-center gap-1 rounded-lg border-2 py-1.5 text-xs font-bold ${
+            className={`inline-flex cursor-pointer items-center justify-center gap-1 rounded-lg border-2 py-1.5 text-[11px] font-bold sm:text-xs ${
               tab === 'history'
                 ? 'border-[var(--ink)] bg-[var(--ink)] text-[var(--bg)]'
                 : 'border-[var(--line)] bg-[var(--bg)] text-[var(--ink)]'
             }`}
           >
-            <History className="h-3.5 w-3.5" />
+            <History className="h-3.5 w-3.5 shrink-0" />
             سابقه بازی‌ها
           </button>
         </div>
@@ -191,7 +235,7 @@ export function StatsModal({open, onClose}: StatsModalProps) {
           </div>
         )}
 
-        <div className="min-h-[180px] flex-1 overflow-y-auto p-3 text-xs">
+        <div className="min-h-[200px] flex-1 overflow-y-auto p-3 text-xs">
           {tab === 'board' ? (
             <div className="flex flex-col gap-1.5">
               <div className="mb-1 flex items-center justify-between text-[11px] opacity-70">
@@ -234,6 +278,39 @@ export function StatsModal({open, onClose}: StatsModalProps) {
                     <div className="flex shrink-0 items-center gap-2.5 text-[11px]">
                       <span className="font-bold text-[#1f4fa8]">{row.wins} برد</span>
                       <span className="opacity-65">{rate}%</span>
+                      <span className="opacity-65">{row.bestScore || 0}pt</span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          ) : tab === 'medals' ? (
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {ACHIEVEMENTS.map((ach) => {
+                const unlockedAt = unlockedMap[ach.id];
+                const isUnlocked = Boolean(unlockedAt);
+                return (
+                  <div
+                    key={ach.id}
+                    className={`flex items-start gap-2.5 rounded-lg border-2 p-2.5 ${
+                      isUnlocked
+                        ? 'border-amber-500/80 bg-amber-50/70 text-[var(--ink)]'
+                        : 'border-[var(--line)] bg-[var(--bg)]/50 opacity-55'
+                    }`}
+                  >
+                    <span className={`text-2xl leading-none ${isUnlocked ? '' : 'grayscale'}`}>
+                      {ach.icon}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-1">
+                        <b className="truncate text-xs">{ach.title}</b>
+                        {isUnlocked && (
+                          <span className="shrink-0 rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
+                            دریافت شد
+                          </span>
+                        )}
+                      </div>
+                      <p className="mt-0.5 text-[11px] leading-4 opacity-80">{ach.desc}</p>
                     </div>
                   </div>
                 );
@@ -244,31 +321,41 @@ export function StatsModal({open, onClose}: StatsModalProps) {
               {history.length === 0 ? (
                 <div className="py-6 text-center opacity-60">هنوز بازی‌ای ثبت نشده است.</div>
               ) : (
-                history.map((m) => (
-                  <div
-                    key={m.id}
-                    className="flex items-center justify-between gap-2 rounded-lg border border-[var(--line)] bg-[var(--bg)]/50 px-2.5 py-1.5"
-                  >
-                    <div className="flex flex-col gap-0.5">
-                      <div className="flex items-center gap-1.5">
-                        <span
-                          className={`rounded px-1.5 py-0.5 text-[10px] font-bold text-white ${
-                            m.won ? 'bg-[#1f4fa8]' : 'bg-[#b0263a]'
-                          }`}
-                        >
-                          {m.won ? 'برد' : 'باخت'}
-                        </span>
-                        <span className="font-bold">{MODE_LABEL[m.mode] || m.mode}</span>
-                        <span className="opacity-60">مرحله {m.stage}</span>
+                history.map((m) => {
+                  const acc =
+                    typeof m.accuracy === 'number'
+                      ? m.accuracy
+                      : m.shots > 0
+                        ? Math.min(100, Math.round((m.enemyLost / m.shots) * 100))
+                        : 0;
+                  return (
+                    <div
+                      key={m.id}
+                      className="flex items-center justify-between gap-2 rounded-lg border border-[var(--line)] bg-[var(--bg)]/50 px-2.5 py-1.5"
+                    >
+                      <div className="flex flex-col gap-0.5">
+                        <div className="flex items-center gap-1.5">
+                          <span
+                            className={`rounded px-1.5 py-0.5 text-[10px] font-bold text-white ${
+                              m.won ? 'bg-[#1f4fa8]' : 'bg-[#b0263a]'
+                            }`}
+                          >
+                            {m.won ? 'برد' : 'باخت'}
+                          </span>
+                          <span className="font-bold">{MODE_LABEL[m.mode] || m.mode}</span>
+                          <span className="opacity-60">مرحله {m.stage}</span>
+                        </div>
+                        <span className="text-[10px] opacity-60">{formatDate(m.playedAt)}</span>
                       </div>
-                      <span className="text-[10px] opacity-60">{formatDate(m.playedAt)}</span>
+                      <div className="text-left text-[11px]">
+                        <div className="font-bold">{m.score} امتیاز</div>
+                        <div className="opacity-65">
+                          {m.shots} شلیک · دقت {acc}%
+                        </div>
+                      </div>
                     </div>
-                    <div className="text-left text-[11px]">
-                      <div className="font-bold">{m.score} امتیاز</div>
-                      <div className="opacity-65">{m.shots} شلیک</div>
-                    </div>
-                  </div>
-                ))
+                  );
+                })
               )}
             </div>
           )}

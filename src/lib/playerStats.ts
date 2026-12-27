@@ -20,6 +20,11 @@ export interface PlayerProfile {
   wins: number;
   losses: number;
   bestScore: number;
+  currentStreak: number;
+  bestStreak: number;
+  totalShots: number;
+  totalEnemyLost: number;
+  totalLost: number;
 }
 
 export interface MatchRecord {
@@ -31,6 +36,7 @@ export interface MatchRecord {
   lost: number;
   enemyLost: number;
   score: number;
+  accuracy: number;
   playedAt: string;
 }
 
@@ -48,6 +54,9 @@ const PROFILE_KEY = 'pw-profile';
 const HISTORY_KEY = 'pw-history';
 const MAX_HISTORY = 30;
 
+const nonNegInt = (v: unknown): number =>
+  typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0;
+
 export function getPlayerProfile(): PlayerProfile {
   const playerId = getPlayerToken();
   const fallbackName = `فرمانده-${playerId.slice(-4).toUpperCase()}`;
@@ -59,18 +68,28 @@ export function getPlayerProfile(): PlayerProfile {
         typeof raw.nickname === 'string' && raw.nickname.trim().length > 0
           ? raw.nickname.trim().slice(0, 24)
           : fallbackName,
-      wins: Number.isFinite(raw.wins) && (raw.wins as number) >= 0 ? Math.floor(raw.wins as number) : 0,
-      losses:
-        Number.isFinite(raw.losses) && (raw.losses as number) >= 0
-          ? Math.floor(raw.losses as number)
-          : 0,
-      bestScore:
-        Number.isFinite(raw.bestScore) && (raw.bestScore as number) >= 0
-          ? Math.floor(raw.bestScore as number)
-          : 0,
+      wins: nonNegInt(raw.wins),
+      losses: nonNegInt(raw.losses),
+      bestScore: nonNegInt(raw.bestScore),
+      currentStreak: nonNegInt(raw.currentStreak),
+      bestStreak: nonNegInt(raw.bestStreak),
+      totalShots: nonNegInt(raw.totalShots),
+      totalEnemyLost: nonNegInt(raw.totalEnemyLost),
+      totalLost: nonNegInt(raw.totalLost),
     };
   } catch {
-    return {playerId, nickname: fallbackName, wins: 0, losses: 0, bestScore: 0};
+    return {
+      playerId,
+      nickname: fallbackName,
+      wins: 0,
+      losses: 0,
+      bestScore: 0,
+      currentStreak: 0,
+      bestStreak: 0,
+      totalShots: 0,
+      totalEnemyLost: 0,
+      totalLost: 0,
+    };
   }
 }
 
@@ -157,19 +176,25 @@ export function recordCompletedMatch(input: {
   lost: number;
   enemyLost: number;
 }): {profile: PlayerProfile; record: MatchRecord} {
+  const shots = Math.max(0, Math.round(input.shots));
+  const lost = Math.max(0, Math.round(input.lost));
+  const enemyLost = Math.max(0, Math.round(input.enemyLost));
+  const accuracy = shots > 0 ? Math.min(100, Math.round((enemyLost / shots) * 100)) : 0;
+
   const score = input.won
-    ? Math.max(100, Math.round(1000 - input.shots * 35 - input.lost * 75 + input.enemyLost * 40))
-    : Math.max(0, Math.round(input.enemyLost * 40 - input.lost * 20));
+    ? Math.max(100, Math.round(1000 - shots * 35 - lost * 75 + enemyLost * 40))
+    : Math.max(0, Math.round(enemyLost * 40 - lost * 20));
 
   const record: MatchRecord = {
     id: 'm_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6),
     mode: input.mode,
     stage: input.stage,
     won: input.won,
-    shots: Math.max(0, Math.round(input.shots)),
-    lost: Math.max(0, Math.round(input.lost)),
-    enemyLost: Math.max(0, Math.round(input.enemyLost)),
+    shots,
+    lost,
+    enemyLost,
     score,
+    accuracy,
     playedAt: new Date().toISOString(),
   };
 
@@ -177,11 +202,17 @@ export function recordCompletedMatch(input: {
   saveMatchHistory(history);
 
   const cur = getPlayerProfile();
+  const nextStreak = input.won ? cur.currentStreak + 1 : 0;
   const profile: PlayerProfile = {
     ...cur,
     wins: cur.wins + (input.won ? 1 : 0),
     losses: cur.losses + (input.won ? 0 : 1),
     bestScore: Math.max(cur.bestScore, score),
+    currentStreak: nextStreak,
+    bestStreak: Math.max(cur.bestStreak, nextStreak),
+    totalShots: cur.totalShots + shots,
+    totalEnemyLost: cur.totalEnemyLost + enemyLost,
+    totalLost: cur.totalLost + lost,
   };
   savePlayerProfile(profile);
 

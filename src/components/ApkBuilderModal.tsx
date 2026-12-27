@@ -54,15 +54,23 @@ export const ApkBuilderModal: React.FC<ApkBuilderModalProps> = ({open, onClose})
       >
         <div className="mb-3 flex items-center gap-3 border-b border-[var(--line)] pb-3">
           <img
-            src="/pwa-192x192.png?v=tank"
-            alt="آیکون تانک جنگ کاغذی"
-            className="h-14 w-14 shrink-0 rounded-xl border border-[var(--line)] object-cover shadow-sm"
+            src="/icons/icon-512.png?v=camo"
+            alt="آیکون تانک چریکی جنگ کاغذی"
+            className="h-16 w-16 shrink-0 rounded-2xl border-2 border-[var(--ink)] object-cover shadow-sm"
           />
-          <div>
+          <div className="min-w-0 flex-1">
             <h3 className="text-base font-bold">نصب موبایل و ساخت فایل APK</h3>
             <p className="mt-0.5 text-xs leading-5 opacity-80">
-              آیکون جدید تانک روی کاغذ خط‌دار برای قبل و بعد از نصب روی موبایل آماده است.
+              آیکن جدید تانک چریکی روی کاغذ خط‌دار برای گوشی، کافه‌بازار و بستهٔ ZIP آماده است.
             </p>
+            <a
+              href="/icons/icon-512.png?v=camo"
+              download="cafebazaar-icon-512.png"
+              className="mt-1.5 inline-flex items-center gap-1 rounded-md border border-[var(--ink)] bg-[var(--bg)] px-2 py-0.5 text-[11px] font-bold text-[var(--ink)] hover:opacity-85"
+            >
+              <Download className="h-3 w-3" />
+              دانلود آیکن ۵۱۲×۵۱۲ بازار
+            </a>
           </div>
         </div>
 

@@ -402,11 +402,11 @@ export default function App() {
                   </button>
                   <button
                     type="button"
-                    disabled={snap.curLen === 0}
+                    disabled={!snap.canUndo}
                     className={sideBtnBase}
                     onClick={() => engine?.undoPlacement()}
                   >
-                    حذف آخرین
+                    ↩ بازگشت
                   </button>
                   <button
                     type="button"
@@ -459,7 +459,7 @@ export default function App() {
                     className={sideBtnBase}
                     onClick={() => setShowStatsModal(true)}
                   >
-                    🏅 آمار و رتبه‌بندی
+                    🏅 آمار و مدال‌ها
                   </button>
                   {snap.camp == null ? (
                     <button
@@ -567,6 +567,42 @@ export default function App() {
                     {names[1]}: <b className="text-base">{snap.wins[1]}</b> برد
                   </span>
                 </div>
+                {snap.lastMatchSummary && (
+                  <div className="flex flex-wrap items-center justify-center gap-1.5 text-[11px] font-bold">
+                    <span className="rounded-md bg-white/15 px-2 py-0.5">
+                      شلیک: {snap.lastMatchSummary.shots}
+                    </span>
+                    <span className="rounded-md bg-white/15 px-2 py-0.5">
+                      دقت: {snap.lastMatchSummary.accuracy}%
+                    </span>
+                    <span className="rounded-md bg-white/15 px-2 py-0.5">
+                      امتیاز: {snap.lastMatchSummary.score}
+                    </span>
+                    {snap.lastMatchSummary.streak > 1 && (
+                      <span className="rounded-md bg-amber-500/85 px-2 py-0.5 text-white">
+                        🔥 {snap.lastMatchSummary.streak} برد پیاپی
+                      </span>
+                    )}
+                  </div>
+                )}
+                {snap.newAchievements.length > 0 && (
+                  <div className="flex max-w-[340px] flex-col items-center gap-1.5 rounded-xl border border-amber-300/70 bg-amber-500/20 px-3 py-2">
+                    <span className="text-xs font-bold text-amber-200">
+                      مدال جدید دریافت شد!
+                    </span>
+                    <div className="flex flex-wrap justify-center gap-1.5">
+                      {snap.newAchievements.map((ach) => (
+                        <span
+                          key={ach.id}
+                          className="inline-flex items-center gap-1 rounded-lg bg-white px-2 py-0.5 text-xs font-bold text-[#1d2a44] shadow"
+                        >
+                          <span>{ach.icon}</span>
+                          <span>{ach.title}</span>
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
                 <div className="mt-1 flex flex-wrap justify-center gap-2">
                   <button
                     type="button"
@@ -574,6 +610,13 @@ export default function App() {
                     className="cursor-pointer rounded-lg border-2 border-white bg-[var(--card)] px-4 py-2 text-base font-bold text-[var(--ink)] transition active:scale-95"
                   >
                     {snap.overButtonLabel}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowStatsModal(true)}
+                    className="cursor-pointer rounded-lg border-2 border-amber-300 bg-amber-500/25 px-3 py-2 text-sm font-bold text-white transition active:scale-95"
+                  >
+                    🏅 مدال‌ها و آمار
                   </button>
                   {online && (
                     <button
