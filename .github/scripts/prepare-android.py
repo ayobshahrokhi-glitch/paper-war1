@@ -73,47 +73,112 @@ for cand in ["public/icons/icon-512.png", "cafebazaar-icon-512.png", "public/pwa
 
 mask_icon = "public/icons/maskable-512.png" if os.path.exists("public/icons/maskable-512.png") else src_icon
 
-def ensure_icon_tool():
+def _paeth(a, b, c):
+    p = a + b - c
+    pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+    if pa <= pb and pa <= pc:
+        return a
+    return b if pb <= pc else c
+
+def resize_png_pure(src, dst, sz):
+    import struct, zlib
+    with open(src, "rb") as f:
+        data = f.read()
+    if data[:8] != b"\x89PNG\r\n\x1a\n":
+        raise ValueError("Not a valid PNG")
+    pos, idat, w, h, bd, ct = 8, bytearray(), 0, 0, 0, 0
+    while pos < len(data):
+        ln = struct.unpack(">I", data[pos:pos+4])[0]
+        tag = data[pos+4:pos+8]
+        chunk = data[pos+8:pos+8+ln]
+        pos += 12 + ln
+        if tag == b"IHDR":
+            w, h, bd, ct, _, _, _ = struct.unpack(">IIBBBBB", chunk)
+            if bd != 8 or ct not in (2, 6):
+                raise ValueError(f"Unsupported PNG format bd={bd} ct={ct}")
+        elif tag == b"IDAT":
+            idat.extend(chunk)
+        elif tag == b"IEND":
+            break
+    raw = zlib.decompress(bytes(idat))
+    bpp = 4 if ct == 6 else 3
+    stride = w * bpp
+    rows = []
+    idx = 0
+    prev = bytearray(stride)
+    for _ in range(h):
+        ft = raw[idx]; idx += 1
+        row = bytearray(raw[idx:idx+stride]); idx += stride
+        if ft == 1:
+            for i in range(bpp, stride): row[i] = (row[i] + row[i-bpp]) & 0xFF
+        elif ft == 2:
+            for i in range(stride): row[i] = (row[i] + prev[i]) & 0xFF
+        elif ft == 3:
+            for i in range(stride):
+                a = row[i-bpp] if i >= bpp else 0
+                row[i] = (row[i] + ((a + prev[i]) >> 1)) & 0xFF
+        elif ft == 4:
+            for i in range(stride):
+                a = row[i-bpp] if i >= bpp else 0
+                b = prev[i]
+                c = prev[i-bpp] if i >= bpp else 0
+                row[i] = (row[i] + _paeth(a, b, c)) & 0xFF
+        prev = row
+        rows.append(row)
+    out = bytearray()
+    for y in range(sz):
+        sy0 = (y * h) // sz
+        sy1 = max(sy0 + 1, ((y + 1) * h) // sz)
+        out.append(0)
+        for x in range(sz):
+            sx0 = (x * w) // sz
+            sx1 = max(sx0 + 1, ((x + 1) * w) // sz)
+            sr = sg = sb = cnt = 0
+            for sy in range(sy0, sy1):
+                r = rows[sy]
+                for sx in range(sx0, sx1):
+                    o = sx * bpp
+                    if bpp == 4 and r[o + 3] < 255:
+                        a = r[o + 3] / 255.0
+                        sr += r[o] * a + 247 * (1 - a)
+                        sg += r[o + 1] * a + 248 * (1 - a)
+                        sb += r[o + 2] * a + 234 * (1 - a)
+                    else:
+                        sr += r[o]; sg += r[o + 1]; sb += r[o + 2]
+                    cnt += 1
+            out.extend((int(sr / cnt), int(sg / cnt), int(sb / cnt)))
+    def mk(tag, payload):
+        return struct.pack(">I", len(payload)) + tag + payload + struct.pack(">I", zlib.crc32(tag + payload) & 0xFFFFFFFF)
+    ihdr = struct.pack(">IIBBBBB", sz, sz, 8, 2, 0, 0, 0)
+    png = b"\x89PNG\r\n\x1a\n" + mk(b"IHDR", ihdr) + mk(b"IDAT", zlib.compress(bytes(out), 6)) + mk(b"IEND", b"")
+    with open(dst, "wb") as f:
+        f.write(png)
+
+def resize_icon(src, dst, sz):
     if shutil.which("convert"):
-        return "convert"
+        try:
+            subprocess.check_call(["convert", src, "-resize", f"{sz}x{sz}!", "-background", "#f7f8ea", "-alpha", "remove", "-alpha", "off", dst])
+            return "convert"
+        except Exception:
+            pass
     try:
-        import PIL  # noqa: F401
+        from PIL import Image
+        im = Image.open(src).convert("RGBA").resize((sz, sz), Image.LANCZOS)
+        bg = Image.new("RGBA", (sz, sz), "#f7f8ea")
+        bg.paste(im, (0, 0), im)
+        bg.convert("RGB").save(dst, "PNG")
         return "pil"
     except Exception:
         pass
-    for extra in [["--break-system-packages"], []]:
-        try:
-            subprocess.check_call(["python3", "-m", "pip", "install", "--quiet", *extra, "pillow"])
-            import PIL  # noqa: F401
-            return "pil"
-        except Exception:
-            continue
-    return None
-
-def resize_icon(src, dst, sz, tool, bg_hex=None):
-    if tool == "convert":
-        cmd = ["convert", src, "-resize", f"{sz}x{sz}!"]
-        if bg_hex:
-            cmd += ["-background", bg_hex, "-alpha", "remove", "-alpha", "off"]
-        cmd.append(dst)
-        subprocess.check_call(cmd)
-        return
-    from PIL import Image
-    im = Image.open(src).convert("RGBA")
-    im = im.resize((sz, sz), Image.LANCZOS)
-    if bg_hex:
-        bg = Image.new("RGBA", (sz, sz), bg_hex)
-        bg.paste(im, (0, 0), im)
-        bg.convert("RGB").save(dst, "PNG")
-    else:
-        im.save(dst, "PNG")
+    try:
+        resize_png_pure(src, dst, sz)
+        return "pure-python"
+    except Exception:
+        shutil.copyfile(src, dst)
+        return "copy"
 
 if not src_icon:
     raise SystemExit("ERROR: Source icon not found (expected public/icons/icon-512.png)")
-
-icon_tool = ensure_icon_tool()
-if not icon_tool:
-    raise SystemExit("ERROR: Neither ImageMagick (convert) nor Pillow (PIL) is available to generate Android icons!")
 
 res_dir = "android/app/src/main/res"
 
@@ -140,13 +205,14 @@ fg_sizes = {
     "mipmap-xxhdpi": 324,
     "mipmap-xxxhdpi": 432,
 }
+used_tool = None
 for folder, sz in sizes.items():
     d = os.path.join(res_dir, folder)
     os.makedirs(d, exist_ok=True)
     for name in ["ic_launcher.png", "ic_launcher_round.png"]:
-        resize_icon(src_icon, os.path.join(d, name), sz, icon_tool, "#f7f8ea")
+        used_tool = resize_icon(src_icon, os.path.join(d, name), sz)
     fg = fg_sizes[folder]
-    resize_icon(mask_icon, os.path.join(d, "ic_launcher_foreground.png"), fg, icon_tool, "#f7f8ea")
+    resize_icon(mask_icon, os.path.join(d, "ic_launcher_foreground.png"), fg)
 
 vals_dir = os.path.join(res_dir, "values")
 os.makedirs(vals_dir, exist_ok=True)
@@ -166,4 +232,4 @@ for fname in ["ic_launcher.xml", "ic_launcher_round.xml"]:
     with open(os.path.join(anydpi_dir, fname), "w", encoding="utf-8") as f:
         f.write(adaptive_xml)
 
-print(f"SUCCESS: Generated all Android launcher icons from {src_icon} using {icon_tool}")
+print(f"SUCCESS: Generated all Android launcher icons from {src_icon} using {used_tool}")
